@@ -753,12 +753,17 @@ function enterDuoMatch() {
 }
 
 function arenaLogoSvg() {
-  return `<svg class="arena-logo-mark" viewBox="0 0 46 32" width="42" height="29" aria-hidden="true">
-    <path d="M2 27 11.5 5h6L8 27H2Z" fill="#29B6F6"/>
-    <path d="M12.5 27 22 5h6l-9.5 22h-6Z" fill="#FFFFFF"/>
-    <circle cx="33" cy="14" r="9.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
-    <circle cx="30.8" cy="11.8" r="1.9" fill="#C9FF46"/>
-    <path d="M22.5 29c5.8-2.2 13.5-2.6 20.5-.9" fill="none" stroke="#29B6F6" stroke-width="2" stroke-linecap="round"/>
+  return `<svg class="arena-logo-mark" viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
+    <path d="M32 4 L60 32 L32 60 L4 32 Z" fill="#091f42" stroke="#f8fafc" stroke-width="2.6" stroke-linejoin="round"/>
+    <path d="M32 11 L53 32 L32 53 L11 32 Z" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linejoin="round"/>
+    <polyline points="22,25 18,39 33,23 42,41 34,39" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="22" cy="25" r="5" fill="#ffffff"/>
+    <circle cx="33" cy="23" r="5" fill="#f5ca6c"/>
+    <circle cx="34" cy="39" r="5" fill="#ef4444"/>
+    <circle cx="32" cy="4" r="1.6" fill="#f5ca6c"/>
+    <circle cx="60" cy="32" r="1.6" fill="#f5ca6c"/>
+    <circle cx="32" cy="60" r="1.6" fill="#f5ca6c"/>
+    <circle cx="4" cy="32" r="1.6" fill="#f5ca6c"/>
   </svg>`;
 }
 
@@ -928,7 +933,7 @@ function renderHome() {
               ${arenaLogoSvg()}
               <span class="arena-brand-words">
                 <b>CAROM</b>
-                <small>ARENA</small>
+                <small>3C LAB</small>
               </span>
             </a>
             <span class="arena-brand-divider" aria-hidden="true"></span>
@@ -1094,7 +1099,7 @@ function renderHome() {
             <div class="gauth-hero">
               <div class="gauth-logo">
                 ${arenaLogoSvg()}
-                <span class="arena-brand-words"><b>CAROM</b><small>ARENA</small></span>
+                <span class="arena-brand-words"><b>CAROM</b><small>3C LAB</small></span>
               </div>
               <h3>${L("authRequiredTitle")}</h3>
               <p>${pendingLabel ? `<span class="gauth-feature-chip">${pendingLabel}</span>` : ""}${authSub}</p>
@@ -1970,7 +1975,7 @@ function renderTable() {
                 ${arenaLogoSvg()}
                 <span class="arena-brand-words">
                   <b>CAROM</b>
-                  <small>ARENA <i class="fp-arena-dash"></i></small>
+                  <small>3C LAB <i class="fp-arena-dash"></i></small>
                 </span>
               </a>
               <span class="fp-ear-divider fp-brand-sub-sep" aria-hidden="true"></span>

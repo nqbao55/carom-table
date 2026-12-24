@@ -3057,7 +3057,7 @@ canvas.table {
   margin-bottom: 4px;
 }
 
-.gauth-logo .arena-logo-mark { width: 40px; height: 28px; }
+.gauth-logo .arena-logo-mark { width: 38px; height: 38px; }
 .gauth-logo .arena-brand-words b { font-size: 21px; font-style: italic; line-height: 0.9; }
 .gauth-logo .arena-brand-words small { font-size: 9.5px; letter-spacing: 0.28em; color: #5ccbff; }
 
@@ -3795,7 +3795,7 @@ canvas.table {
   background: transparent;
 }
 
-.fp-brand-pill .arena-logo-mark { width: 42px; height: 29px; }
+.fp-brand-pill .arena-logo-mark { width: 38px; height: 38px; flex: 0 0 38px; }
 .fp-brand-pill .arena-brand-words b { font-size: 22px; line-height: 0.9; letter-spacing: 0.04em; font-style: italic; }
 .fp-brand-pill .arena-brand-words small {
   display: inline-flex;
@@ -3803,9 +3803,10 @@ canvas.table {
   gap: 5px;
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.28em;
+  letter-spacing: 0.2em;
   color: #5ccbff;
   margin-top: 2px;
+  white-space: nowrap;
 }
 
 .fp-arena-dash {
@@ -5425,7 +5426,7 @@ canvas.table {
     clip-path: none;
   }
   .fp-brand-pill .arena-brand-words { display: none; }
-  .fp-brand-pill .arena-logo-mark { width: 28px; height: 20px; }
+  .fp-brand-pill .arena-logo-mark { width: 30px; height: 30px; flex: 0 0 30px; }
   .fp-mode-banner { display: none; }
   .fp-glass-btn {
     width: 34px;
