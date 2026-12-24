@@ -23,8 +23,8 @@ const LAYERS = {
     hard: ["ball-ball-hard.wav", "ball-ball-hard2.wav"],
   },
   cushion: {
-    light: ["ball-edge-medium1.wav", "ball-edge-medium2.wav"],
-    medium: ["ball-edge-medium1.wav", "ball-edge-medium2.wav"],
+    light: ["ball-edge-hard1.wav"],
+    medium: ["ball-edge-hard1.wav", "ball-edge-medium1.wav", "ball-edge-medium2.wav"],
     hard: ["ball-edge-hard1.wav"],
   },
   cue: {
@@ -33,6 +33,16 @@ const LAYERS = {
     hard: ["stick-cue-hard1.wav"],
   },
 };
+
+// Per-sample loudness trim so cushion hits never boom louder than ball clicks.
+// Measured active RMS: ball-ball ~ -26 dB, ball-edge-medium1/2 ~ -8 dB (boomy 80-120 Hz),
+// ball-edge-hard1 ~ -15 dB (tighter transient).
+const SAMPLE_TRIM = {
+  "ball-edge-medium1.wav": 0.22,
+  "ball-edge-medium2.wav": 0.2,
+  "ball-edge-hard1.wav": 0.38,
+};
+let lastCushionAt = 0;
 
 let ctx;
 let master;
@@ -158,8 +168,12 @@ function layerFor(speed) {
   return "hard";
 }
 
-function impactGain(speed) {
-  return Math.max(0.08, Math.min(1, (Math.max(0, speed) / 3.5) ** 0.7));
+function impactGain(speed, kind = "ball") {
+  const v = Math.max(0, speed);
+  if (kind === "cushion") {
+    return Math.max(0.05, Math.min(0.88, (v / 3.8) ** 1.05));
+  }
+  return Math.max(0.08, Math.min(1, (v / 3.5) ** 0.7));
 }
 
 function panFor(x) {
@@ -205,15 +219,52 @@ async function preload() {
   return loadPromise;
 }
 
-function playBuffer(name, speed, x) {
+function playBuffer(name, speed, x, kind = "ball") {
   const c = ac();
   const src = c.createBufferSource();
   src.buffer = buffers[name];
-  src.playbackRate.value = 0.97 + Math.random() * 0.06;
+  const trim = SAMPLE_TRIM[name] ?? 1;
+  const isCushion = kind === "cushion";
+  const sNorm = Math.max(0, Math.min(1, speed / 3.8));
+  src.playbackRate.value = isCushion
+    ? 0.9 + sNorm * 0.18 + (Math.random() - 0.5) * 0.05
+    : 0.97 + Math.random() * 0.06;
+
   const gain = c.createGain();
-  gain.gain.value = impactGain(speed);
+  const targetGain = impactGain(speed, kind) * trim;
+  const now = c.currentTime;
   const panner = c.createStereoPanner();
   panner.pan.value = panFor(x);
+
+  if (isCushion) {
+    // Cut muddy 60-115 Hz boom and soften harsh upper artifacts, then fade tail tightly
+    // so multi-cushion shots stay crisp instead of stacking low-frequency rumble.
+    const hpf = c.createBiquadFilter();
+    hpf.type = "highpass";
+    hpf.frequency.value = 135;
+    hpf.Q.value = 0.7;
+
+    const lpf = c.createBiquadFilter();
+    lpf.type = "lowpass";
+    lpf.frequency.value = 880 + sNorm * 680;
+    lpf.Q.value = 0.6;
+
+    const fadeMs = speed < 0.8 ? 0.13 : speed < 2.2 ? 0.17 : 0.22;
+    gain.gain.setValueAtTime(Math.max(0.0001, targetGain * 0.85), now);
+    gain.gain.linearRampToValueAtTime(Math.max(0.0002, targetGain), now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + fadeMs);
+
+    src.connect(hpf);
+    hpf.connect(lpf);
+    lpf.connect(gain);
+    gain.connect(panner);
+    panner.connect(master);
+    src.start(now);
+    src.stop(now + fadeMs + 0.03);
+    return;
+  }
+
+  gain.gain.value = targetGain;
   src.connect(gain);
   gain.connect(panner);
   panner.connect(master);
@@ -236,23 +287,23 @@ function synthBall(speed) {
 }
 
 function synthCushion(speed) {
-  const s = Math.max(0.12, Math.min(1, speed / 3.8));
+  const s = Math.max(0.08, Math.min(1, speed / 3.8));
   const c = ac();
   playNoise(c, {
-    peak: 0.03 + s * 0.12,
-    attack: 0.006,
-    decay: 0.09 + s * 0.05,
-    type: "lowpass",
-    freq: 420 + s * 180,
-    q: 0.8,
+    peak: 0.015 + s * 0.055,
+    attack: 0.005,
+    decay: 0.055 + s * 0.03,
+    type: "bandpass",
+    freq: 360 + s * 220,
+    q: 0.9,
   });
   playTone(c, {
-    freq: 118 - s * 18,
-    peak: 0.035 + s * 0.09,
+    freq: 158 - s * 16,
+    peak: 0.02 + s * 0.055,
     attack: 0.004,
-    decay: 0.11 + s * 0.04,
+    decay: 0.065 + s * 0.028,
     type: "sine",
-    slide: -30,
+    slide: -28,
   });
 }
 
@@ -280,19 +331,28 @@ function synthCue(speed) {
 function playImpact(kind, rawSpeed, x, synth) {
   const speed = speedMs(rawSpeed);
   const layer = layerFor(speed);
+  const gain = impactGain(speed, kind);
   const finish = (source, file) => {
-    note(kind, { speed, layer, file, source, x, pan: panFor(x), gain: impactGain(speed) });
+    note(kind, { speed, layer, file, source, x, pan: panFor(x), gain });
   };
   if (muted || volume <= 0) {
     finish("muted", null);
     return;
+  }
+  if (kind === "cushion") {
+    const nowMs = performance.now();
+    if (nowMs - lastCushionAt < 28) {
+      finish("throttled", null);
+      return;
+    }
+    lastCushionAt = nowMs;
   }
   const run = async () => {
     try {
       const state = await preload();
       if (state === "ready") {
         const file = pick(LAYERS[kind][layer]);
-        playBuffer(file, speed, x);
+        playBuffer(file, speed, x, kind);
         finish("sample", file);
         return;
       }
