@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>QA14 Depa +1.5 English verification</title>
+    <style>
+      :root {
+        --bg0: #16130f;
+        --bg1: #252017;
+        --ink: #f4ebe0;
+        --muted: #c9b9a5;
+        --accent: #d8a45a;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: "Be Vietnam Pro", "Segoe UI", sans-serif;
+        color: var(--ink);
+        background:
+          radial-gradient(ellipse at 15% 0%, rgba(216, 164, 90, 0.16), transparent 40%),
+          linear-gradient(165deg, var(--bg0), var(--bg1) 60%, #100e0b);
+        padding: 28px 32px 40px;
+      }
+      h1 { margin: 0 0 6px; font-size: 28px; }
+      p { margin: 0 0 18px; color: var(--muted); max-width: 760px; line-height: 1.45; }
+      .row { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+      canvas {
+        background: #0c0a08;
+        border-radius: 10px;
+        box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+      }
+      .meta { min-width: 260px; font-size: 14px; line-height: 1.55; }
+      .meta strong { color: var(--accent); }
+      code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: #ead7b8; }
+    </style>
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <h1>QA14 · Depa half-ball +1.5 running English</h1>
+    <p>
+      Break (UMB right) aiming ~0.54 ball at red with 1.5 tips running english at 55% force.
+      Squirt scale <code>sx * 0.072</code> should send the cue ball to the top rail near diamond
+      <strong>7.5</strong> (nút số 5), not the top-right corner (~7.91).
+    </p>
+    <div class="row">
+      <canvas id="c" width="1100" height="620"></canvas>
+      <div class="meta" id="meta">Simulating…</div>
+    </div>
+    <script type="module">
+      import { aimForSlice, breakBalls, simulateShot, TABLE, diamondPoints } from "/src/physics.js";
+      import { TIP } from "/src/spin.js";
+
+      const DIAMOND = TABLE.w / 8;
+      const canvas = document.querySelector("#c");
+      const ctx = canvas.getContext("2d");
+
+      const balls = breakBalls("right", "white");
+      const base = Math.atan2(balls.red.y - balls.white.y, balls.red.x - balls.white.x);
+      const aim = aimForSlice(balls, "white", base, 0.54, "left");
+      const force = 0.55;
+      const spinX = -1.5 * TIP; // running / outside english for a left cut
+      const shot = simulateShot({
+        balls,
+        cue: "white",
+        angle: aim,
+        force,
+        spinX,
+        spinY: 0,
+        stroke: 0.55,
+      });
+      const hit = shot.events.find((e) => e.type === "cushion" && e.id === "white");
+      const diamond = hit ? hit.x / DIAMOND : NaN;
+
+      const pad = 48;
+      const scale = Math.min((canvas.width - pad * 2) / TABLE.w, (canvas.height - pad * 2) / TABLE.h);
+      const ox = (canvas.width - TABLE.w * scale) / 2;
+      const oy = (canvas.height - TABLE.h * scale) / 2;
+      const map = (x, y) => ({ x: ox + x * scale, y: oy + y * scale });
+
+      ctx.fillStyle = "#1b1612";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const rail = 22;
+      ctx.fillStyle = "#2a2118";
+      ctx.fillRect(ox - rail, oy - rail, TABLE.w * scale + rail * 2, TABLE.h * scale + rail * 2);
+      const cloth = ctx.createLinearGradient(ox, oy, ox + TABLE.w * scale, oy + TABLE.h * scale);
+      cloth.addColorStop(0, "#1f5fd0");
+      cloth.addColorStop(1, "#1647a0");
+      ctx.fillStyle = cloth;
+      ctx.fillRect(ox, oy, TABLE.w * scale, TABLE.h * scale);
+
+      ctx.fillStyle = "#f4efe6";
+      for (const d of diamondPoints()) {
+        const p = map(d.x, d.y);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Label top-rail diamonds 5–8 near the far end
+      ctx.fillStyle = "rgba(255,255,255,0.75)";
+      ctx.font = "600 11px Be Vietnam Pro, sans-serif";
+      ctx.textAlign = "center";
+      for (let i = 5; i <= 8; i++) {
+        const p = map((TABLE.w * i) / 8, 0);
+        ctx.fillText(String(i), p.x, p.y - 14);
+      }
+
+      // Aim guide
+      const cue = map(balls.white.x, balls.white.y);
+      const red = map(balls.red.x, balls.red.y);
+      const yel = map(balls.yellow.x, balls.yellow.y);
+      ctx.strokeStyle = "rgba(255,255,255,0.35)";
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(cue.x, cue.y);
+      ctx.lineTo(cue.x + Math.cos(aim) * 420 * scale, cue.y + Math.sin(aim) * 420 * scale);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Trajectory of cue ball
+      const path = (shot.paths?.white || []).map((p) => map(p.x, p.y));
+      if (path.length > 1) {
+        ctx.strokeStyle = "rgba(255, 236, 180, 0.95)";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        path.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+        ctx.stroke();
+      }
+
+      function drawBall(p, color, r = TABLE.r * scale) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.strokeStyle = "rgba(0,0,0,0.3)";
+        ctx.stroke();
+      }
+      drawBall(yel, "#f0c419");
+      drawBall(red, "#e31c3a");
+      drawBall(cue, "#f7f4ef");
+
+      if (hit) {
+        const p = map(hit.x, hit.y);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
+        ctx.fillStyle = "#ffd27a";
+        ctx.fill();
+        ctx.fillStyle = "#fff";
+        ctx.font = "700 13px Be Vietnam Pro, sans-serif";
+        ctx.textAlign = "left";
+        ctx.fillText(`1: top ${diamond.toFixed(2)}`, p.x + 10, p.y - 8);
+      }
+
+      document.querySelector("#meta").innerHTML = `
+        <div><strong>Setup</strong>: UMB right break · half-ball 0.54 · 1.5 tips running · 55% force</div>
+        <div><strong>Fix</strong>: <code>squirt = sx * 0.072</code> (was 0.035)</div>
+        <div style="margin-top:10px"><strong>First cushion</strong>: ${hit ? `${hit.rail} @ diamond ${diamond.toFixed(2)}` : "(none)"}</div>
+        <div>Target: top ~7.5 (pooltool ~7.53, nút số 5)</div>
+        <div style="margin-top:10px">${diamond >= 7.3 && diamond <= 7.7 && hit?.rail === "top" ? "PASS — near diamond 7.5" : "CHECK — review landing"}</div>
+      `;
+    </script>
+  </body>
+</html>

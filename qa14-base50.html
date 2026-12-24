@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>QA14 Base-50 50→30 verification</title>
+    <style>
+      :root {
+        --bg0: #1a1510;
+        --bg1: #2a2118;
+        --ink: #f3ebe0;
+        --muted: #c4b6a4;
+        --accent: #d7a15c;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: "Be Vietnam Pro", "Segoe UI", sans-serif;
+        color: var(--ink);
+        background:
+          radial-gradient(ellipse at 20% 10%, rgba(215, 161, 92, 0.18), transparent 45%),
+          radial-gradient(ellipse at 80% 90%, rgba(70, 110, 80, 0.2), transparent 40%),
+          linear-gradient(160deg, var(--bg0), var(--bg1) 55%, #12100d);
+        padding: 28px 32px 40px;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 28px;
+        letter-spacing: 0.02em;
+      }
+      p {
+        margin: 0 0 18px;
+        color: var(--muted);
+        max-width: 720px;
+        line-height: 1.45;
+      }
+      .row {
+        display: flex;
+        gap: 24px;
+        align-items: flex-start;
+        flex-wrap: wrap;
+      }
+      canvas {
+        background: #0d0b09;
+        border-radius: 10px;
+        box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+      }
+      .meta {
+        min-width: 240px;
+        font-size: 14px;
+        line-height: 1.55;
+      }
+      .meta strong { color: var(--accent); }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        color: #ead7b8;
+      }
+    </style>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <h1>QA14 · Base-50 50→30</h1>
+    <p>
+      Desktop verification of the cushion e-scale fix (<code>work * 0.85</code>).
+      Cue ball from the near corner, aim diamond 30 on the far long rail, 3 tips running english.
+      Trajectory should leave the first cushion toward the right short rail near the corner — not steeply back to the top rail.
+    </p>
+    <div class="row">
+      <canvas id="c" width="1100" height="620"></canvas>
+      <div class="meta" id="meta">Simulating…</div>
+    </div>
+    <script type="module">
+      import { PHYS, makeBall, simulate, strikeCue } from "/src/engine.js";
+      import { TABLE, diamondPoints } from "/src/physics.js";
+
+      const DIAMOND = PHYS.length / 8;
+      const TIP = 0.5 / 3;
+      const canvas = document.querySelector("#c");
+      const ctx = canvas.getContext("2d");
+
+      const aimX = PHYS.length - 3 * DIAMOND;
+      const aimY = PHYS.width;
+      const span = Math.hypot(aimX, aimY);
+      const start = { x: (aimX / span) * 0.58, y: (aimY / span) * 0.58 };
+      const angle = Math.atan2(aimY - start.y, aimX - start.x);
+      const ball = makeBall("white", start.x, start.y);
+      strikeCue(ball, angle, 3.2, -3 * TIP, 0.15, 0.55);
+      const result = simulate([ball], "white", 1 / 120);
+      const hits = result.events.filter((e) => e.type === "cushion" && e.id === "white");
+
+      const pad = 48;
+      const scale = Math.min((canvas.width - pad * 2) / TABLE.w, (canvas.height - pad * 2) / TABLE.h);
+      const ox = (canvas.width - TABLE.w * scale) / 2;
+      const oy = (canvas.height - TABLE.h * scale) / 2;
+      const map = (xM, yM) => ({
+        x: ox + xM * 1000 * scale,
+        y: oy + (TABLE.h - yM * 1000) * scale,
+      });
+
+      // cloth + rails
+      ctx.fillStyle = "#1c1712";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const rail = 22;
+      ctx.fillStyle = "#2b2118";
+      ctx.fillRect(ox - rail, oy - rail, TABLE.w * scale + rail * 2, TABLE.h * scale + rail * 2);
+      const cloth = ctx.createLinearGradient(ox, oy, ox + TABLE.w * scale, oy + TABLE.h * scale);
+      cloth.addColorStop(0, "#2f6b45");
+      cloth.addColorStop(1, "#245538");
+      ctx.fillStyle = cloth;
+      ctx.fillRect(ox, oy, TABLE.w * scale, TABLE.h * scale);
+
+      // diamonds
+      ctx.fillStyle = "#f4efe6";
+      for (const d of diamondPoints()) {
+        const p = { x: ox + d.x * scale, y: oy + d.y * scale };
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // aim line to diamond 30
+      const aim = map(aimX, aimY);
+      const s = map(start.x, start.y);
+      ctx.strokeStyle = "rgba(255,255,255,0.35)";
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(aim.x, aim.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // trajectory
+      const path = result.frames.map((f) => map(f[0].x, f[0].y));
+      ctx.strokeStyle = "rgba(255, 236, 180, 0.95)";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      path.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.stroke();
+
+      // cushion hits
+      hits.slice(0, 4).forEach((h, i) => {
+        const p = map(h.x, h.y);
+        ctx.fillStyle = i === 0 ? "#ffd27a" : "#fff";
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#fff";
+        ctx.font = "600 12px Be Vietnam Pro, sans-serif";
+        const fromTop = h.rail === "left" || h.rail === "right";
+        const d =
+          h.rail === "top" || h.rail === "bottom"
+            ? h.x / DIAMOND
+            : fromTop
+              ? (PHYS.width - h.y) / DIAMOND
+              : h.y / DIAMOND;
+        ctx.fillText(`${i + 1}: ${h.rail} ${d.toFixed(2)}`, p.x + 8, p.y - 8);
+      });
+
+      // cue ball start
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, PHYS.R * 1000 * scale, 0, Math.PI * 2);
+      ctx.fillStyle = "#f7f4ef";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(0,0,0,0.35)";
+      ctx.stroke();
+
+      const rows = hits.slice(0, 4).map((h, i) => {
+        const fromTop = h.rail === "left" || h.rail === "right";
+        const d =
+          h.rail === "top" || h.rail === "bottom"
+            ? h.x / DIAMOND
+            : fromTop
+              ? (PHYS.width - h.y) / DIAMOND
+              : h.y / DIAMOND;
+        return `${i + 1}. <strong>${h.rail}</strong> @ diamond ${d.toFixed(2)}${fromTop ? " (from top)" : ""}`;
+      });
+      document.querySelector("#meta").innerHTML = `
+        <div><strong>Shot</strong>: Base-50 50→30 · 3 tips running · 3.2 m/s</div>
+        <div><strong>Fix</strong>: restitution return scale 1.7 → 0.85</div>
+        <div style="margin-top:10px">${rows.join("<br>")}</div>
+        <div style="margin-top:12px">Path: ${hits.slice(0, 4).map((h) => h.rail).join(" → ") || "(none)"}</div>
+      `;
+    </script>
+  </body>
+</html>
