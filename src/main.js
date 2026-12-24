@@ -548,12 +548,21 @@ function judgeGameShot(play, result) {
   }
 }
 
+function spinSquirtRad(spin) {
+  // simulateShot passes -angle into engine space and converts back, so screen-space squirt is negated.
+  return -(Number(spin?.x) || 0) * 0.072;
+}
+
+function effectiveAimForTouch(p) {
+  return (p.aim || 0) + spinSquirtRad(p.spin);
+}
+
 function aimAtRed(play) {
   const cueBall = play?.balls?.[play.cue];
   const redBall = play?.balls?.red;
   if (!cueBall || !redBall) return;
-  play.aim = Math.atan2(redBall.y - cueBall.y, redBall.x - cueBall.x);
-  play.touchSide = touchSideFromAim(play.balls, play.cue, play.aim);
+  play.aim = Math.atan2(redBall.y - cueBall.y, redBall.x - cueBall.x) - spinSquirtRad(play.spin);
+  play.touchSide = touchSideFromAim(play.balls, play.cue, effectiveAimForTouch(play));
 }
 
 function shootPlay() {
@@ -1458,7 +1467,7 @@ function spinTabBody(p) {
 
 function touchWidget(p) {
   const tab = p.touchTab || "touch";
-  const touch = touchFraction(p.balls, p.cue, p.aim);
+  const touch = touchFraction(p.balls, p.cue, effectiveAimForTouch(p));
   const slices = p.touchSlices || 8;
   const activeSlice = touch ? Math.round(touch.fraction * slices) : 0;
   const percent = activeSlice >= 1 && activeSlice <= slices ? Math.round((activeSlice / slices) * 100) : touch ? touch.percent : 0;
@@ -1502,14 +1511,16 @@ function touchWidget(p) {
 
 function applyTouchAim(p, fraction, side) {
   p.touchSide = side;
-  p.aim = aimForSlice(p.balls, p.cue, p.aim, fraction, side);
+  const travelAim = aimForSlice(p.balls, p.cue, effectiveAimForTouch(p), fraction, side);
+  // Compensate cue-tip squirt so the cue ball's actual travel line hits the exact requested slice.
+  p.aim = travelAim - spinSquirtRad(p.spin);
   p.trails = null;
   p.trailHits = null;
   refreshPreview();
 }
 
 function touchDiagram(p) {
-  const touch = touchFraction(p.balls, p.cue, p.aim);
+  const touch = touchFraction(p.balls, p.cue, effectiveAimForTouch(p));
   const frac = Math.max(0, Math.min(1, touch ? touch.fraction : 0));
   const r = 64;
   const cy = 94;
@@ -1766,7 +1777,7 @@ function bindTouchWidget(p) {
   });
   app.querySelectorAll("[data-side]").forEach((btn) => {
     btn.onclick = () => {
-      const touch = touchFraction(p.balls, p.cue, p.aim);
+      const touch = touchFraction(p.balls, p.cue, effectiveAimForTouch(p));
       applyTouchAim(p, touch?.fraction || 0.5, btn.dataset.side);
       render();
     };
@@ -2147,7 +2158,7 @@ function renderTable() {
     p.touchOpen = !p.touchOpen;
     if (p.touchOpen) {
       p.touchTab = "spin";
-      p.touchSide = touchSideFromAim(p.balls, p.cue, p.aim);
+      p.touchSide = touchSideFromAim(p.balls, p.cue, effectiveAimForTouch(p));
     }
     render();
   };
