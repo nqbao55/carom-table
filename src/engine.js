@@ -9,7 +9,7 @@ export const PHYS = {
   R: 0.03075,
   cushionH: 0.037,
   g: 9.81,
-  muSlide: 0.16,
+  muSlide: 0.2,
   muRoll: 0.0085,
   muSpin: 0.022,
   cushionE: 0.85,

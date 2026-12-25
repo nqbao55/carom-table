@@ -189,6 +189,26 @@ test("QA14 5-Rail corner→top 5 (0 spin) stays a multi-rail path", () => {
   );
 });
 
+test("QA14 No English corner→top 4 stays consistent across 50%–65% on rails 2–4", () => {
+  const speeds = [2.91, 3.51, 3.81];
+  const r2s = [];
+  const r3s = [];
+  const r4s = [];
+  for (const speed of speeds) {
+    const { hits } = fireFrom(cornerBR(), 4 * DIAMOND, PHYS.width, { speed });
+    assert.deepEqual(
+      hits.slice(0, 4).map((h) => h.rail),
+      ["top", "left", "bottom", "top"],
+    );
+    r2s.push(diamond("left", hits[1].x, hits[1].y, { fromTop: true }));
+    r3s.push(diamond("bottom", hits[2].x, hits[2].y));
+    r4s.push(diamond("top", hits[3].x, hits[3].y));
+  }
+  assert.ok(Math.max(...r2s) - Math.min(...r2s) < 0.3, `R2 spread too wide: ${r2s.map((v) => v.toFixed(2)).join(", ")}`);
+  assert.ok(Math.max(...r3s) - Math.min(...r3s) < 0.3, `R3 spread too wide: ${r3s.map((v) => v.toFixed(2)).join(", ")}`);
+  assert.ok(Math.max(...r4s) - Math.min(...r4s) < 0.4, `R4 spread too wide: ${r4s.map((v) => v.toFixed(2)).join(", ")}`);
+});
+
 test("QA14 PHYS cushion constants stay on the calibrated set", () => {
   assert.equal(PHYS.cushionE, 0.85);
   assert.equal(PHYS.cushionMu, 0.20);
