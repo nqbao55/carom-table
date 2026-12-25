@@ -15,8 +15,8 @@ export const PHYS = {
   cushionE: 0.85,
   cushionEHard: 0.745,
   cushionMu: 0.20,
-  ballE: 0.996,
-  ballMu: 0.16,
+  ballE: 0.96,
+  ballMu: 0.06,
   dt: 1 / 1024,
   maxTime: 18,
 };
@@ -134,13 +134,36 @@ export function cushionRestitution(normalSpeed) {
   return PHYS.cushionE + (PHYS.cushionEHard - PHYS.cushionE) * t;
 }
 
-function strongeBisect(f, a, b) {
-  let fa = f(a);
-  let fb = f(b);
-  if (Math.abs(fa) < 1e-12) return a;
-  if (Math.abs(fb) < 1e-12) return b;
-  if (fa * fb > 0) return fa > 0 ? a : b;
-  let lo = a, hi = b;
+function strongeBisect(f, a, b, skipLeftZero = false) {
+  let lo = a;
+  let hi = b;
+  if (skipLeftZero) {
+    // At t = t_stick (when t_stick >= t_c), f(t_stick) === 0 trivially.
+    // Scan past the stick point to bracket the actual slip-resumption root.
+    const N = 256;
+    let prevT = a + (b - a) / N;
+    let prevF = f(prevT);
+    let found = false;
+    for (let i = 2; i <= N; i++) {
+      const t = a + ((b - a) * i) / N;
+      const ft = f(t);
+      if (Math.abs(ft) < 1e-12) return t;
+      if (prevF * ft <= 0) {
+        lo = prevT;
+        hi = t;
+        found = true;
+        break;
+      }
+      prevT = t;
+      prevF = ft;
+    }
+    if (!found) return b;
+  }
+  let fa = f(lo);
+  let fb = f(hi);
+  if (Math.abs(fa) < 1e-12) return lo;
+  if (Math.abs(fb) < 1e-12) return hi;
+  if (fa * fb > 0) return fa > 0 ? lo : hi;
   for (let i = 0; i < 60; i++) {
     const mid = 0.5 * (lo + hi);
     const fm = f(mid);
@@ -227,7 +250,8 @@ function solveStrongeCompliant(v_t_0, v_n_0, mu, e_n, omegaRatio = 1.8) {
           ) -
           etaSq * Math.sin(phaseR(t)),
         Math.max(t_c, t_stick),
-        t_f
+        t_f,
+        t_stick >= t_c - 1e-12
       );
     }
     const v_t_s =
@@ -273,7 +297,12 @@ function resolveCushion(b, rail) {
     v_t_0 = -vtMag;
   }
 
-  const { v_t_f, v_n_f } = solveStrongeCompliant(v_t_0, v_n_0, PHYS.cushionMu, e_n, 1.8);
+  // High side-spin twists and indents the Kleber rubber nose, raising effective
+  // grip smoothly without altering calibrated zero-spin shots (PHYS.cushionMu).
+  const spinRatio = Math.min(2.5, (R * Math.abs(s.wz)) / Math.max(0.2, Math.abs(v_n_0)));
+  const muEff = Math.min(0.4, PHYS.cushionMu + (0.055 * spinRatio * spinRatio) / (1 + 0.5 * spinRatio));
+
+  const { v_t_f, v_n_f } = solveStrongeCompliant(v_t_0, v_n_0, muEff, e_n, 1.8);
 
   const Dv_n = v_n_f - v_n_0;
   const Dv_t = (v_t_f - v_t_0) / 3.5;

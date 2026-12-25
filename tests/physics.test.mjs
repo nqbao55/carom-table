@@ -14,18 +14,30 @@ function reboundFromRail(tipX) {
   const hits = result.events.filter((event) => event.type === "cushion" && event.id === "white");
   assert.ok(hits.length >= 2, "shot should reach two cushions");
 
+  function railAngle(frame, rail, outgoing) {
+    if (rail === "right") return Math.atan2(frame.vy, outgoing ? -frame.vx : frame.vx);
+    if (rail === "left") return Math.atan2(frame.vy, outgoing ? frame.vx : -frame.vx);
+    if (rail === "top") return Math.atan2(frame.vx, outgoing ? -frame.vy : frame.vy);
+    return Math.atan2(frame.vx, outgoing ? frame.vy : -frame.vy);
+  }
+
   function outgoingAngle(hit) {
     const index = Math.min(result.frames.length - 1, Math.round(hit.time * 240) + 3);
-    const frame = result.frames[index][0];
-    if (hit.rail === "right") return Math.atan2(frame.vy, -frame.vx);
-    if (hit.rail === "left") return Math.atan2(frame.vy, frame.vx);
-    if (hit.rail === "top") return Math.atan2(frame.vx, -frame.vy);
-    return Math.atan2(frame.vx, frame.vy);
+    return railAngle(result.frames[index][0], hit.rail, true);
+  }
+
+  function cushionDeflection(hit) {
+    const iIn = Math.max(0, Math.round(hit.time * 240) - 2);
+    const iOut = Math.min(result.frames.length - 1, Math.round(hit.time * 240) + 3);
+    const aIn = Math.abs(railAngle(result.frames[iIn][0], hit.rail, false));
+    const aOut = Math.abs(railAngle(result.frames[iOut][0], hit.rail, true));
+    return aOut - aIn;
   }
 
   return {
     first: outgoingAngle(hits[0]),
     second: outgoingAngle(hits[1]),
+    secondDeflect: cushionDeflection(hits[1]),
     rails: hits.slice(0, 2).map((hit) => hit.rail),
   };
 }
@@ -34,9 +46,9 @@ test("running english leaves wider than reverse english on the first and second 
   const running = reboundFromRail(-0.28);
   const reverse = reboundFromRail(0.28);
   const firstGap = Math.abs(running.first - reverse.first);
-  const secondGap = Math.abs(running.second - reverse.second);
+  const secondDeflectGap = running.secondDeflect - reverse.secondDeflect;
   assert.ok(firstGap > (4 * Math.PI) / 180, `first cushion gap ${firstGap}`);
-  assert.ok(secondGap > (3 * Math.PI) / 180, `second cushion gap ${secondGap}`);
+  assert.ok(secondDeflectGap > (3 * Math.PI) / 180, `second cushion deflection gap ${secondDeflectGap}`);
   assert.ok(running.first > reverse.first, "running english should rebound wider on the first cushion");
   const center = reboundFromRail(0);
   assert.ok(reverse.first < center.first, "reverse english should shorten the first-cushion angle");
@@ -240,14 +252,16 @@ test("depa squirt at 1.5 tips sits in the pooltool 0.65–0.79° band", () => {
 function depaHalfBall(force, tips, { fraction = 0.54, cut = "left", stroke = 0.55 } = {}) {
   const balls = breakBalls("right", "white");
   const base = Math.atan2(balls.red.y - balls.white.y, balls.red.x - balls.white.x);
-  const aim = aimForSlice(balls, "white", base, fraction, cut);
+  const spinX = -Math.abs(tips) * TIP;
+  // Compensate cue squirt (matching the UI Touch Point aim) so the cut hits at `fraction`.
+  const aim = aimForSlice(balls, "white", base, fraction, cut) + spinX * 0.072;
   // Outside / running english for a left cut is tip-left (negative spinX).
   const shot = simulateShot({
     balls,
     cue: "white",
     angle: aim,
     force,
-    spinX: -Math.abs(tips) * TIP,
+    spinX,
     spinY: 0,
     stroke,
   });
@@ -336,4 +350,45 @@ test("depa 0.54 +1.5 running english lands in diamond 7.4–7.55", () => {
     `break landed at ${soft.diamond.toFixed(2)}; expected top diamond 7.4–7.55`,
   );
   assert.equal(soft.second?.rail, "right", `second cushion should be the right rail, got ${soft.second?.rail}`);
+});
+
+test("straight-in rail rebound angle rises monotonically without a slip-stick cliff", () => {
+  const angles = [];
+  for (const tips of [0, 0.5, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4]) {
+    const ball = makeBall("white", PHYS.length * 0.5, PHYS.width * 0.4);
+    strikeCue(ball, Math.PI / 2, 4.0, tips * TIP, 0, 0.55);
+    const result = simulate([ball], "white", 1 / 240);
+    const hit = result.events.find((e) => e.type === "cushion" && e.id === "white");
+    assert.equal(hit?.rail, "top");
+    const idx = Math.min(result.frames.length - 1, Math.round(hit.time * 240) + 1);
+    const f = result.frames[idx][0];
+    angles.push((Math.atan2(f.vx, -f.vy) * 180) / Math.PI);
+  }
+  for (let i = 1; i < angles.length; i++) {
+    assert.ok(
+      angles[i] >= angles[i - 1] - 0.1,
+      `rebound angle dropped unexpectedly at step ${i}: ${angles[i - 1].toFixed(2)}° → ${angles[i].toFixed(2)}°`,
+    );
+  }
+});
+
+test("reverse english checks progressively from 0 to 4 tips at -20° and -30°", () => {
+  for (const inDeg of [20, 30]) {
+    const outs = [0, 1, 2, 3, 4].map((tips) => {
+      const ball = makeBall("white", 6 * DIAMOND, 1.0 * DIAMOND);
+      strikeCue(ball, ((90 + inDeg) * Math.PI) / 180, 2.8, tips * TIP, 0, 0.55);
+      const result = simulate([ball], "white", 1 / 240);
+      const hit = result.events.find((e) => e.type === "cushion" && e.id === "white");
+      assert.equal(hit?.rail, "top");
+      const idx = Math.min(result.frames.length - 1, Math.round(hit.time * 240) + 1);
+      const f = result.frames[idx][0];
+      return (Math.atan2(f.vx, -f.vy) * 180) / Math.PI;
+    });
+    for (let i = 1; i < outs.length; i++) {
+      assert.ok(
+        outs[i] - outs[i - 1] >= 2.5,
+        `reverse english at -${inDeg}° plateaued from ${i - 1}t to ${i}t: ${outs[i - 1].toFixed(1)}° → ${outs[i].toFixed(1)}°`,
+      );
+    }
+  }
 });

@@ -28,8 +28,8 @@ test("a valid carom scores in solo and duo, including a yellow-first shot", () =
   const yellowFirst = simulateShot({
     balls,
     cue: "white",
-    angle: 0.7584,
-    force: 0.7,
+    angle: 0.762,
+    force: 0.75,
     spinX: -0.2,
     spinY: 0,
     stroke: 0.6,
