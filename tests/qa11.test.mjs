@@ -29,7 +29,7 @@ test("a valid carom scores in solo and duo, including a yellow-first shot", () =
     balls,
     cue: "white",
     angle: 0.762,
-    force: 0.75,
+    force: 0.72,
     spinX: -0.2,
     spinY: 0,
     stroke: 0.6,

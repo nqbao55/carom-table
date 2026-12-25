@@ -441,7 +441,7 @@ export function strikeCue(ball, angle, speedMs, tipX, tipY, follow = 0.55) {
     sy *= maxTip / mag;
   }
   const stroke = Math.max(0, Math.min(1, follow));
-  const power = Math.max(0, Math.min(1, speedMs / 5.8));
+  const power = Math.max(0, Math.min(1, speedMs / 6.0));
   // Spin grows with both cue speed and follow-through. A short jab stays closer to stun.
   const spinGain = (0.68 + 0.28 * power) * (0.78 + 0.85 * stroke);
   const dirx = Math.cos(angle);

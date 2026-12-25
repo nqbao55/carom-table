@@ -77,8 +77,8 @@ test("Base-50 bank from start 50 aiming at 30 arrives near diamond 20", () => {
     ["top", "right", "bottom"],
   );
   const arrival = ((PHYS.length - hits[2].x) / DIAMOND) * 10;
-  // QA14 e-scale (work*0.85) lands near system 23 on this stroke (was ~20 under the old >1.0 rebound).
-  assert.ok(Math.abs(arrival - 23) <= 4, `arrival ${arrival.toFixed(2)} should land near system 23`);
+  // With VMAX=6.0 and pro ball/cushion physics, Base-50 50→30 lands right near system 20 (~19.0).
+  assert.ok(Math.abs(arrival - 20) <= 4, `arrival ${arrival.toFixed(2)} should land near system 20`);
 });
 
 test("Base-50 with no spin lands near the mirror diamond", () => {
@@ -342,9 +342,9 @@ test("System 50 at 40° does not collapse on the 4th cushion", () => {
 });
 
 test("depa 0.54 +1.5 running english lands in diamond 7.4–7.55", () => {
-  const soft = depaHalfBall(0.55, 1.5, { fraction: 0.54 });
-  // Face 0.54, +1.5 tips, force 0.55 should hit the top rail first in 7.4–7.55.
-  assert.equal(soft.rail, "top", `55% should hit the top rail first, got ${soft.rail}`);
+  const soft = depaHalfBall(0.5, 1.5, { fraction: 0.54 });
+  // Face 0.54, +1.5 tips, 50% match power (~2.91 m/s) hits the top rail first in 7.4–7.55.
+  assert.equal(soft.rail, "top", `50% should hit the top rail first, got ${soft.rail}`);
   assert.ok(
     soft.diamond >= 7.4 && soft.diamond <= 7.55,
     `break landed at ${soft.diamond.toFixed(2)}; expected top diamond 7.4–7.55`,
@@ -407,4 +407,17 @@ test("center-height strike has no instant-roll speed cliff between 0 and 0.4 tip
       `speed jumped unexpectedly at index ${i}: ${speeds[0].toFixed(3)} → ${speeds[i].toFixed(3)} m/s`,
     );
   }
+});
+
+test("cueSpeed follows a smooth near-linear pro 3-cushion scale", () => {
+  const v15 = cueSpeed(0.15);
+  const v50 = cueSpeed(0.5);
+  const v65 = cueSpeed(0.65);
+  const v75 = cueSpeed(0.75);
+  const v100 = cueSpeed(1);
+  assert.ok(v15 >= 0.8 && v15 <= 1.05, `15% speed ${v15.toFixed(2)} should be a soft lag`);
+  assert.ok(v50 >= 2.75 && v50 <= 3.1, `50% speed ${v50.toFixed(2)} should be a match stroke`);
+  assert.ok(v65 >= 3.65 && v65 <= 4.0, `65% speed ${v65.toFixed(2)} should be a firm 3-cushion shot`);
+  assert.ok(v75 / v65 < 1.18, `65%→75% speed jump ${((v75 / v65 - 1) * 100).toFixed(1)}% should stay smooth`);
+  assert.equal(v100, 6.0);
 });

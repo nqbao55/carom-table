@@ -246,11 +246,13 @@ function pathsFromFrames(frames) {
   return paths;
 }
 
-export const VMAX = 5.8;
+export const VMAX = 6.0;
 
 export function cueSpeed(force) {
   const power = Math.max(0, Math.min(1, Number(force) || 0));
-  return 0.35 + (VMAX - 0.35) * power ** 1.35;
+  // Near-linear speed scale matching pro 3-cushion apps (15% ~0.9 m/s lag,
+  // 50% ~2.9 m/s match stroke, 65% ~3.8 m/s firm, 100% 6.0 m/s max).
+  return 0.2 + (VMAX - 0.2) * power ** 1.1;
 }
 
 function clampSpin(spinX, spinY) {
