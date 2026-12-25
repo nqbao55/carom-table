@@ -392,3 +392,19 @@ test("reverse english checks progressively from 0 to 4 tips at -20° and -30°",
     }
   }
 });
+
+test("center-height strike has no instant-roll speed cliff between 0 and 0.4 tips", () => {
+  const speeds = [0, -0.03, -0.05, -TIP].map((sx) => {
+    const ball = makeBall("white", 0.25, 0.71);
+    strikeCue(ball, 0, 3.2, sx, 0, 0.55);
+    const res = simulate([ball], "white", 1 / 240);
+    const f = res.frames[Math.min(res.frames.length - 1, Math.round(0.45 * 240))][0];
+    return Math.hypot(f.vx, f.vy);
+  });
+  for (let i = 1; i < speeds.length; i++) {
+    assert.ok(
+      Math.abs(speeds[i] - speeds[0]) < 0.08,
+      `speed jumped unexpectedly at index ${i}: ${speeds[0].toFixed(3)} → ${speeds[i].toFixed(3)} m/s`,
+    );
+  }
+});

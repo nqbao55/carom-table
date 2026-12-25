@@ -456,11 +456,6 @@ export function strikeCue(ball, angle, speedMs, tipX, tipY, follow = 0.55) {
   ball.wy += ((rz * dirx * speedMs - rx * 0) / I) * spinGain;
   // Left english (tip left, sx < 0) is clockwise from above, so wz is negative.
   ball.wz -= ((rx * diry * speedMs - ry * dirx * speedMs) / I) * spinGain;
-  // A center-ball stroke starts sliding, then picks up forward roll. Follow-through adds more of it.
-  if (Math.abs(sy) < 0.04 && Math.abs(sx) < 0.04) {
-    ball.wy += (speedMs / PHYS.R) * (0.56 + 0.3 * stroke) * Math.cos(angle);
-    ball.wx += -(speedMs / PHYS.R) * (0.56 + 0.3 * stroke) * Math.sin(angle);
-  }
   // Squirt calibrated to pooltool (~0.65–0.79° at 1.5 tips). Was 0.035 (~0.36°).
   const squirt = sx * 0.072;
   const c = Math.cos(squirt);
