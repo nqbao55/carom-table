@@ -1,0 +1,16 @@
+{
+  "name": "3C Lab — Carom 3 Cushion",
+  "short_name": "3C Lab",
+  "start_url": "/play",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#061226",
+  "theme_color": "#061226",
+  "icons": [
+    {
+      "src": "/3c-lab-logo.jpg",
+      "sizes": "1024x1024",
+      "type": "image/jpeg"
+    }
+  ]
+}

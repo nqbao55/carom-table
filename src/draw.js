@@ -70,6 +70,7 @@ function rotateOffset(ox, oy, rotation = 0) {
 export const RAIL_MM = 112;
 export const CUSHION_MM = 34;
 const RAIL_MIN_PX = 28;
+const MOBILE_RAIL_MIN_PX = 16;
 
 export function cushionNose(rail) {
   return rail * (CUSHION_MM / (RAIL_MM + CUSHION_MM));
@@ -80,17 +81,43 @@ export function markerInset(m) {
 }
 
 const SHADOW_PAD = 28;
-const MOBILE_SHADOW_PAD = 14;
+const MOBILE_SHADOW_PAD = 6;
+
+function isCompactViewport() {
+  if (typeof window === "undefined") return false;
+  const coarse = window.matchMedia("(pointer: coarse)").matches;
+  const minSide = Math.min(window.innerWidth, window.innerHeight);
+  return (coarse && minSide <= 768) || minSide <= 560;
+}
 
 function shadowPadCss() {
-  if (typeof window === "undefined") return SHADOW_PAD;
-  const coarse = window.matchMedia("(pointer: coarse)").matches;
-  const mobile = coarse || Math.min(window.innerWidth, window.innerHeight) <= 540;
-  return mobile ? MOBILE_SHADOW_PAD : SHADOW_PAD;
+  return isCompactViewport() ? MOBILE_SHADOW_PAD : SHADOW_PAD;
+}
+
+export function localPointer(el, clientX, clientY) {
+  const rect = el.getBoundingClientRect();
+  const forced = Boolean(el.closest?.(".is-force-landscape"));
+  if (forced) {
+    // Container is CSS-rotated +90deg clockwise (transform-origin: top left).
+    return {
+      x: clientY - rect.top,
+      y: rect.right - clientX,
+      w: rect.height || el.offsetWidth || 1,
+      h: rect.width || el.offsetHeight || 1,
+      forced: true,
+    };
+  }
+  return {
+    x: clientX - rect.left,
+    y: clientY - rect.top,
+    w: rect.width || el.offsetWidth || 1,
+    h: rect.height || el.offsetHeight || 1,
+    forced: false,
+  };
 }
 
 function canvasDpr(canvas) {
-  const cssW = canvas.clientWidth || 0;
+  const cssW = canvas.clientWidth || canvas.offsetWidth || 0;
   if (cssW > 0) return canvas.width / cssW;
   return 1;
 }
@@ -101,7 +128,7 @@ function railLayout(canvasW, canvasH, rotation = 0) {
   let scale = Math.min(canvasW / (view.w + frameMm * 2), canvasH / (view.h + frameMm * 2));
   let rail = (RAIL_MM + CUSHION_MM) * scale;
   let nose = CUSHION_MM * scale;
-  const minRail = RAIL_MIN_PX;
+  const minRail = isCompactViewport() ? MOBILE_RAIL_MIN_PX : RAIL_MIN_PX;
   if (rail < minRail) {
     rail = minRail;
     nose = rail * (CUSHION_MM / (RAIL_MM + CUSHION_MM));
@@ -144,9 +171,9 @@ export function tableMetrics(canvas, rotation = 0, alignTop = false) {
 
 export function toTable(canvas, clientX, clientY, rotation = 0, alignTop = false) {
   const rot = normalizeRotation(rotation);
-  const rect = canvas.getBoundingClientRect();
-  const px = ((clientX - rect.left) / rect.width) * canvas.width;
-  const py = ((clientY - rect.top) / rect.height) * canvas.height;
+  const pt = localPointer(canvas, clientX, clientY);
+  const px = (pt.x / pt.w) * canvas.width;
+  const py = (pt.y / pt.h) * canvas.height;
   const m = tableMetrics(canvas, rot, alignTop);
   const canon = fromDisplay((px - m.x) / m.scale, (py - m.y) / m.scale, rot);
   return {
@@ -948,12 +975,19 @@ export function drawTable(ctx, canvas, scene) {
   drawCushionBadges(ctx, m, scene.trailHits, scene.badgeAlpha ?? (scene.trailHits ? 1 : 0));
 }
 
-export function hitBall(balls, x, y) {
+export function hitBall(balls, x, y, extraMm = 16) {
+  let best = null;
+  let bestD = TABLE.r + extraMm;
   for (const id of ["white", "yellow", "red"]) {
     const b = balls[id];
-    if (Math.hypot(b.x - x, b.y - y) <= TABLE.r + 16) return id;
+    if (!b) continue;
+    const d = Math.hypot(b.x - x, b.y - y);
+    if (d <= bestD) {
+      bestD = d;
+      best = id;
+    }
   }
-  return null;
+  return best;
 }
 
 export function hitDiamond(x, y) {

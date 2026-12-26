@@ -36,6 +36,7 @@ import {
   hitBall,
   hitDiamond,
   isVerticalRotation,
+  localPointer,
   normalizeRotation,
   toTable,
 } from "./draw.js";
@@ -234,37 +235,62 @@ function refreshNotePreview(note) {
   });
 }
 
+function lockLandscape() {
+  try {
+    const p = screen.orientation?.lock?.("landscape");
+    if (p && typeof p.catch === "function") p.catch(() => {});
+  } catch {
+    /* iOS Safari / non-fullscreen tabs rely on CSS forced-landscape shell */
+  }
+}
+
+function unlockLandscape() {
+  try {
+    screen.orientation?.unlock?.();
+  } catch {
+    /* ignore */
+  }
+}
+
 function isMobilePlay() {
-  return window.innerWidth < 1024;
+  const coarse = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+  const minSide = Math.min(window.innerWidth, window.innerHeight);
+  return (coarse && minSide <= 768) || minSide <= 560 || (window.innerWidth < 1024 && window.innerHeight <= 560);
 }
 
 function mobilePortrait() {
-  return window.innerHeight >= window.innerWidth;
+  return window.innerHeight > window.innerWidth;
+}
+
+function isForceLandscape() {
+  return isMobilePlay() && mobilePortrait();
 }
 
 function currentRotation() {
-  return normalizeRotation(state.tableRotation);
+  return isMobilePlay() ? 0 : normalizeRotation(state.tableRotation);
 }
 
 function syncMobileOrientation() {
   if (!isMobilePlay()) return;
   if (state.route !== "table" && state.route !== "note") return;
-  if (state.manualRotation) return;
-  // Mobile keeps auto orientation only: portrait → 90°, landscape → 0°.
-  state.tableRotation = mobilePortrait() ? 90 : 0;
+  // Mobile play is strictly locked to horizontal landscape (no auto-rotation to vertical).
+  state.tableRotation = 0;
+  state.manualRotation = false;
+  lockLandscape();
 }
 
 function tableShellClass() {
   const mobile = isMobilePlay();
-  const portrait = mobilePortrait();
-  const vertical = isVerticalRotation(currentRotation());
+  const forceLand = isForceLandscape();
+  const vertical = !mobile && isVerticalRotation(currentRotation());
   return [
     "shell",
     "shell-table",
     "is-arena-play",
     vertical ? "is-vertical" : "",
-    mobile ? "is-mobile" : "",
-    mobile ? (portrait ? "is-portrait" : "is-landscape") : "",
+    mobile ? "is-mobile-play" : "",
+    mobile ? "is-landscape" : "",
+    forceLand ? "is-force-landscape" : "",
   ].filter(Boolean).join(" ");
 }
 
@@ -281,9 +307,11 @@ function fitPlayCanvas(canvas) {
 function resizeCanvas(canvas) {
   if (canvas.id === "table" && state.route === "table") fitPlayCanvas(canvas);
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const rect = canvas.getBoundingClientRect();
-  let width = Math.max(1, Math.floor(rect.width * dpr));
-  let height = Math.max(1, Math.floor(rect.height * dpr));
+  // Use offsetWidth/offsetHeight so CSS rotate(90deg) on .is-force-landscape doesn't swap canvas axes.
+  const cssW = canvas.offsetWidth || canvas.clientWidth || canvas.getBoundingClientRect().width || 1;
+  const cssH = canvas.offsetHeight || canvas.clientHeight || canvas.getBoundingClientRect().height || 1;
+  let width = Math.max(1, Math.floor(cssW * dpr));
+  let height = Math.max(1, Math.floor(cssH * dpr));
   // Raise a tiny canvas without changing its aspect, so rails cannot stretch.
   const grow = Math.max(1, 320 / width, 240 / height);
   canvas.width = Math.floor(width * grow);
@@ -768,6 +796,7 @@ function goHome() {
   state.storeOpen = false;
   state.langMenuOpen = false;
   state.mobileNavOpen = false;
+  unlockLandscape();
   if (location.pathname !== "/") history.pushState({}, "", "/");
   render();
 }
@@ -1673,6 +1702,11 @@ function syncSpinUi(target) {
   if (badge) badge.textContent = spinBadge(target.spin);
   const readout = document.querySelector("#spinReadout");
   if (readout) readout.textContent = spinReadoutText(target.spin);
+  const mReadout = document.querySelector("#mSpinReadout");
+  if (mReadout) {
+    const tips = Math.hypot(target.spin?.x || 0, target.spin?.y || 0) / 0.125;
+    mReadout.textContent = tips < 0.08 ? (state.lang === "vi" ? "Tâm · 0" : "Center · 0") : spinBadge(target.spin);
+  }
   const contact = document.querySelector(".nested-balls .contact-dot");
   if (contact) {
     contact.setAttribute("cx", String(21 + ui.ux * 7));
@@ -1708,9 +1742,9 @@ function bindTouchWidget(p) {
     if (svg) {
       let dragging = false;
       const updateFromPointer = (e) => {
-        const rect = svg.getBoundingClientRect();
-        if (!rect.width) return;
-        const x = ((e.clientX - rect.left) / rect.width) * 360;
+        const pt = localPointer(svg, e.clientX, e.clientY);
+        if (!pt.w) return;
+        const x = (pt.x / pt.w) * 360;
         const side = p.touchSide || "left";
         const dir = side === "right" ? 1 : -1;
         const objX = 208 + (dir === -1 ? 0 : -56);
@@ -1901,6 +1935,349 @@ function arenaContactBallSvg(p) {
   </svg>`;
 }
 
+function mobileSpinFaceMarkup() {
+  const cx = SPIN_VIEW / 2;
+  const ticks = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330].map((deg) => {
+    const a = ((deg - 90) * Math.PI) / 180;
+    const major = deg % 90 === 0;
+    const r1 = SPIN_TRAVEL - (major ? 12 : 7);
+    const r2 = SPIN_TRAVEL - 1;
+    return `<line class="${major ? "mplay-tick-major" : "mplay-tick-minor"}" x1="${(cx + Math.cos(a) * r1).toFixed(1)}" y1="${(cx + Math.sin(a) * r1).toFixed(1)}" x2="${(cx + Math.cos(a) * r2).toFixed(1)}" y2="${(cx + Math.sin(a) * r2).toFixed(1)}"></line>`;
+  }).join("");
+  return `<svg class="spin-face mplay-spin-svg" viewBox="0 0 ${SPIN_VIEW} ${SPIN_VIEW}" aria-hidden="true">
+    <circle class="mplay-spin-ring" cx="${cx}" cy="${cx}" r="${(SPIN_TRAVEL * 0.33).toFixed(1)}"></circle>
+    <circle class="mplay-spin-ring" cx="${cx}" cy="${cx}" r="${(SPIN_TRAVEL * 0.66).toFixed(1)}"></circle>
+    <line class="mplay-spin-axis" x1="${cx - SPIN_TRAVEL}" y1="${cx}" x2="${cx + SPIN_TRAVEL}" y2="${cx}"></line>
+    <line class="mplay-spin-axis" x1="${cx}" y1="${cx - SPIN_TRAVEL}" x2="${cx}" y2="${cx + SPIN_TRAVEL}"></line>
+    ${ticks}
+    <circle class="mplay-spin-rim" cx="${cx}" cy="${cx}" r="${SPIN_TRAVEL}"></circle>
+  </svg>`;
+}
+
+function mobilePowerTicksMarkup() {
+  return Array.from({ length: 21 }, (_, i) => {
+    const major = i % 5 === 0;
+    return `<i class="${major ? "is-major" : ""}"></i>`;
+  }).join("");
+}
+
+function bindVerticalPower(el, p) {
+  if (!el) return;
+  let activeId = null;
+  const fill = el.querySelector(".mplay-power-fill");
+  const thumb = el.querySelector(".mplay-power-thumb");
+  const valEl = app.querySelector("#powerVal");
+  const hiddenInput = app.querySelector("#force");
+  const applyFromEvent = (e) => {
+    const pt = localPointer(el, e.clientX, e.clientY);
+    const ratio = Math.max(0, Math.min(1, 1 - pt.y / Math.max(1, pt.h)));
+    const force = Math.max(0.15, Math.min(1, 0.15 + ratio * 0.85));
+    p.force = Math.round(force * 100) / 100;
+    p.pull = p.force;
+    p.trails = null;
+    p.trailHits = null;
+    const pct = Math.round(p.force * 100);
+    const fillPct = Math.round(((p.force - 0.15) / 0.85) * 100);
+    if (fill) fill.style.height = `${fillPct}%`;
+    if (thumb) thumb.style.bottom = `${fillPct}%`;
+    if (valEl) valEl.textContent = String(pct);
+    if (hiddenInput) hiddenInput.value = String(p.force);
+    el.setAttribute("aria-valuenow", String(pct));
+    refreshPreview();
+    syncShootButton(p);
+    paintActive();
+  };
+  el.onpointerdown = (e) => {
+    activeId = e.pointerId;
+    el.setPointerCapture(e.pointerId);
+    applyFromEvent(e);
+  };
+  el.onpointermove = (e) => {
+    if (activeId !== e.pointerId) return;
+    applyFromEvent(e);
+  };
+  const end = (e) => {
+    if (activeId === e.pointerId) activeId = null;
+  };
+  el.onpointerup = end;
+  el.onpointercancel = end;
+}
+
+function renderMobilePlay(p) {
+  const isDuo = p.mode === "duo";
+  const powerPct = Math.round((Number(p.force) || 0) * 100);
+  const powerFill = Math.round(((Math.max(0.15, Math.min(1, Number(p.force) || 0.15)) - 0.15) / 0.85) * 100);
+  const muted = sfx.state().muted;
+  const clock = p.clock || blankClock(40);
+  const clockTone = clock.enabled ? shotClockTone(clock.left) : "is-off";
+  const tips = Math.hypot(p.spin?.x || 0, p.spin?.y || 0) / 0.125;
+  const mSpinText = tips < 0.08 ? (state.lang === "vi" ? "Tâm · 0" : "Center · 0") : spinBadge(p.spin);
+  const strokeButtons = [
+    ["followStop", 0],
+    ["followShort", 0.25],
+    ["followMid", 0.5],
+    ["followLong", 0.75],
+    ["followPush", 1],
+  ].map(([key, val]) =>
+    `<button type="button" class="fp-stroke-btn mplay-stroke-btn ${followLevel(p.stroke) === L(key) ? "is-on" : ""}" data-stroke="${val}">${L(key)}</button>`
+  ).join("");
+  const msgTone = p.lastShot?.valid || p.winner != null ? "is-good" : (p.shotCount > 0 ? "is-warn" : "is-info");
+  const winnerOverlay = p.winner != null && isDuo ? `
+    <div class="arena-modal" id="winnerModal" role="dialog" aria-modal="true">
+      <div class="arena-modal-card fp-winner-card">
+        <p class="fp-winner-kicker">${L("matchOverTitle")}</p>
+        <div class="fp-winner-head">
+          <span class="fp-winner-ball ${p.winner === 1 ? "is-yellow" : "is-white"}"></span>
+          <h2>${p.winner === 0 ? L("p1MatchName") : L("p2MatchName")}</h2>
+        </div>
+        <p class="fp-winner-sub">${L("winnerLabel")} · ${p.scores[0]} – ${p.scores[1]}</p>
+        <div class="fp-winner-stats">
+          <div><small>${L("inning")}</small><b>${p.inning}</b></div>
+          <div><small>${L("avg")}</small><b>${average(p, p.winner)}</b></div>
+          <div><small>${L("highRun")}</small><b>${p.high[p.winner]}</b></div>
+        </div>
+        <div class="fp-winner-actions">
+          <button class="arena-modal-submit" id="rematchBtn" type="button">${L("rematchBtn")}</button>
+          <button class="fp-glass-btn" id="winnerHomeBtn" type="button">${L("backHomeBtn")}</button>
+        </div>
+      </div>
+    </div>` : "";
+
+  const hudInner = isDuo ? `
+    <div class="mplay-hud-player ${p.turn === 0 ? "is-active" : ""}">
+      <span class="mplay-hud-dot"></span>
+      <span class="mplay-hud-label">${L("p1MatchName")}</span>
+      <b>${p.scores[0]}</b>
+    </div>
+    <span class="mplay-hud-sep"></span>
+    <span class="mplay-hud-stat">${L("inning")}: <b>${p.inning || 1}</b></span>
+    <span class="mplay-hud-sep"></span>
+    <div class="mplay-hud-player is-yellow ${p.turn === 1 ? "is-active" : ""}">
+      <span class="mplay-hud-dot is-yellow"></span>
+      <span class="mplay-hud-label">${L("p2MatchName")}</span>
+      <b>${p.scores[1]}</b>
+    </div>
+    ${clock.enabled ? `<button class="mplay-clock-pill ${clockTone}" id="pauseClock" type="button" title="${clock.paused ? L("resumeClock") : L("pauseClock")}"><span class="clock-left ${clockTone}">${clock.left}</span>s</button>` : ""}
+  ` : `
+    <div class="mplay-hud-mode">
+      <span class="mplay-hud-cue" aria-hidden="true"><i></i></span>
+      <span>${L("you").toUpperCase()} · ${state.lang === "vi" ? "TỰ TẬP" : "PRACTICE MODE"}</span>
+    </div>
+    <div class="mplay-hud-stats">
+      <span>${L("score")}: <b>${p.scores[0]}</b></span>
+      <span>${L("inning")}: <b>${p.innings[0]}</b></span>
+      <span>${L("avg").toUpperCase()}: <b>${average(p, 0)}</b></span>
+      <span>${L("highRun")}: <b>${p.high[0]}</b></span>
+    </div>
+    ${clock.enabled ? `<button class="mplay-clock-pill ${clockTone}" id="pauseClock" type="button" title="${clock.paused ? L("resumeClock") : L("pauseClock")}"><span class="clock-left ${clockTone}">${clock.left}</span>s</button>` : ""}
+  `;
+
+  app.innerHTML = `
+    <div class="${tableShellClass()}${isDuo ? " is-duo-match" : ""}">
+      <div class="fp-arena-bg" aria-hidden="true"></div>
+      <div class="mplay-layout">
+        <div class="mplay-stage-col">
+          <div class="mplay-hud${isDuo ? " is-duo" : ""}">
+            ${hudInner}
+          </div>
+          <main class="fp-main fp-arena-main mplay-main">
+            ${isDuo && (p.messageKey || p.message) ? `<div class="fp-match-toast ${msgTone}" role="status" aria-live="polite">${p.messageKey ? L(p.messageKey, p.messageVars || {}) : p.message}</div>` : ""}
+            <div class="play-stage">
+              <div class="play-main">
+                <div class="table-wrap mplay-table-wrap"><canvas class="table" id="table"></canvas></div>
+              </div>
+            </div>
+          </main>
+        </div>
+
+        <aside class="mplay-panel" aria-label="Controls">
+          <div class="mplay-top-actions">
+            <button class="fp-glass-btn mplay-reset-btn" id="resetBreak" type="button" title="${isDuo ? L("resetMatchLabel") : L("resetBreak")}">
+              ${iconSvg("rotate")}
+              <span>${L("resetShort")}</span>
+            </button>
+            <button class="fp-icon-glass mplay-icon-btn ${p.toolsOpen ? "is-on" : ""}" id="toolsOpen" type="button" aria-expanded="${p.toolsOpen ? "true" : "false"}" aria-label="${L("moreTools")}" title="${L("moreTools")}">${iconSvg("more")}</button>
+            <button class="fp-icon-glass mplay-icon-btn" id="tableSettings" type="button" aria-label="${L("tableSettings")}" title="${L("tableSettings")}">${iconSvg("tune")}</button>
+            <button class="fp-icon-glass mplay-exit-btn" id="goHome" type="button" aria-label="${L("exitTable")}" title="${L("exitTable")}">${iconSvg("login")}</button>
+          </div>
+
+          <div class="mplay-controls">
+            <div class="mplay-power-col">
+              <span class="mplay-col-label">${L("powerPct").replace(/\s*%$/, "").toUpperCase()}</span>
+              <div class="mplay-power-body">
+                <div class="mplay-power-ticks" aria-hidden="true">${mobilePowerTicksMarkup()}</div>
+                <div class="mplay-power-track" id="mPowerTrack" role="slider" aria-label="${L("powerPct")}" aria-valuemin="15" aria-valuemax="100" aria-valuenow="${powerPct}">
+                  <div class="mplay-power-rail">
+                    <div class="mplay-power-fill" style="height:${powerFill}%"></div>
+                    <div class="mplay-power-thumb" style="bottom:${powerFill}%"></div>
+                  </div>
+                </div>
+                <b class="mplay-power-val"><span id="powerVal">${powerPct}</span><small>%</small></b>
+              </div>
+              <input id="force" type="range" min="0.15" max="1" step="0.01" value="${p.force}" hidden />
+            </div>
+
+            <div class="mplay-spin-col">
+              <button class="mplay-spin-head" id="touchOpen" type="button" title="${L("contactLabel")}">
+                <span>CONTACT / SPIN</span>
+                <span class="mplay-spin-expand" aria-hidden="true">⤢</span>
+              </button>
+              <span class="mplay-english-arc is-top" aria-hidden="true">
+                <svg viewBox="0 0 88 18" width="82" height="16"><path d="M12,15 Q44,2 76,15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><polyline points="16,9 12,15 19,16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><polyline points="72,9 76,15 69,16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <small>English</small>
+              </span>
+              <button class="spin-pad mplay-spin-ball" id="mobileSpinPad" type="button" aria-label="${L("hitPoint")}">
+                ${mobileSpinFaceMarkup()}
+                <span class="mplay-spin-glare" aria-hidden="true"></span>
+                <i style="${spinDotStyle(p.spin)}"></i>
+              </button>
+              <div class="mplay-spin-readout" id="mSpinReadout">${mSpinText}</div>
+            </div>
+          </div>
+
+          <div class="mplay-stroke-block">
+            <span class="mplay-col-label">${L("stroke")}</span>
+            <div class="fp-stroke-seg mplay-stroke-seg" role="group" aria-label="${L("stroke")}">
+              ${strokeButtons}
+            </div>
+            <input id="stroke" type="range" min="0" max="1" step="0.01" value="${p.stroke}" hidden />
+          </div>
+
+          <button class="fp-shoot-btn mplay-shoot-btn ${p.preview?.valid ? "is-good" : ""}" id="shoot" type="button" ${p.anim || p.winner != null ? "disabled" : ""}>
+            <span class="fp-shoot-inner mplay-shoot-inner">
+              <span class="fp-shoot-ball${isDuo && p.turn === 1 ? " is-yellow" : ""}" aria-hidden="true"><i></i></span>
+              <span>${L("shootUpper")}</span>
+            </span>
+          </button>
+
+          <div class="tools-pop fp-arena-tools mplay-tools-pop" ${p.toolsOpen ? "" : "hidden"}>
+            <button class="chip" id="touchPointQuick" type="button">${L("touchPoint")} · ${touchPercent(p)}%</button>
+            <button class="chip" id="undoShot" type="button" ${p.undoSnap && !p.anim ? "" : "disabled"}>${L("undoBack")}</button>
+            <button class="chip" id="muteBtn" type="button">${muted ? L("unmute") : L("mute")}</button>
+            <button class="chip" id="aimLeft" type="button">−0.1°</button>
+            <button class="chip" id="aimRight" type="button">+0.1°</button>
+            ${isDuo ? "" : `<button class="chip ${p.breakSide === "left" ? "is-on" : ""}" id="sideLeft">${L("breakLeft")}</button>
+            <button class="chip ${p.breakSide === "right" ? "is-on" : ""}" id="sideRight">${L("breakRight")}</button>
+            <button class="chip ${p.movingBalls ? "is-on" : ""}" id="move">${L("moveBalls")}</button>`}
+            <button class="chip ${p.showGuide !== false ? "is-on" : ""}" id="guide">${L("aimGuide")}</button>
+            <button class="chip preview-toggle ${p.showPreview ? "is-on" : ""}" id="previewPath">${L("previewPath")}</button>
+            ${clock.enabled ? `<button class="chip" id="extendClock" type="button" ${clock.extensions > 0 ? "" : "disabled"}>${L("extendClock")}</button>` : ""}
+          </div>
+        </aside>
+      </div>
+
+      ${p.touchOpen ? touchWidget(p) : ""}
+      ${state.settingsOpen ? settingsPanel() : ""}
+      ${winnerOverlay}
+    </div>
+  `;
+
+  bindTable(app.querySelector("#table"), p, true);
+  bindVerticalPower(app.querySelector("#mPowerTrack"), p);
+  bindSpinPad(app.querySelector("#mobileSpinPad"), p, true, { direct: true });
+  const touchPointQuick = app.querySelector("#touchPointQuick");
+  if (touchPointQuick) touchPointQuick.onclick = () => {
+    p.toolsOpen = false;
+    p.touchOpen = true;
+    p.touchTab = "touch";
+    p.touchSide = touchSideFromAim(p.balls, p.cue, effectiveAimForTouch(p));
+    render();
+  };
+  const stroke = app.querySelector("#stroke");
+  const syncStrokeUi = () => {
+    const level = followLevel(p.stroke);
+    app.querySelectorAll(".fp-stroke-btn").forEach((btn) => {
+      btn.classList.toggle("is-on", followLevel(Number(btn.dataset.stroke)) === level);
+    });
+  };
+  app.querySelectorAll(".fp-stroke-btn").forEach((btn) => {
+    btn.onclick = () => {
+      p.stroke = Number(btn.dataset.stroke);
+      if (stroke) stroke.value = String(p.stroke);
+      refreshPreview();
+      syncStrokeUi();
+      paintActive();
+    };
+  });
+  app.querySelector("#touchOpen").onclick = () => {
+    p.toolsOpen = false;
+    p.touchOpen = !p.touchOpen;
+    if (p.touchOpen) {
+      p.touchTab = "spin";
+      p.touchSide = touchSideFromAim(p.balls, p.cue, effectiveAimForTouch(p));
+    }
+    render();
+  };
+  bindTouchWidget(p);
+  const nudge = (deg) => {
+    p.aim += (deg * Math.PI) / 180;
+    p.trails = null;
+    refreshPreview();
+    paintActive();
+  };
+  const aimLeft = app.querySelector("#aimLeft");
+  const aimRight = app.querySelector("#aimRight");
+  if (aimLeft) aimLeft.onclick = () => nudge(-0.1);
+  if (aimRight) aimRight.onclick = () => nudge(0.1);
+  const move = app.querySelector("#move");
+  if (move) move.onclick = () => {
+    p.movingBalls = !p.movingBalls;
+    render();
+  };
+  const guide = app.querySelector("#guide");
+  if (guide) guide.onclick = () => {
+    p.showGuide = !p.showGuide;
+    render();
+  };
+  const previewPath = app.querySelector("#previewPath");
+  if (previewPath) previewPath.onclick = () => {
+    p.showPreview = !p.showPreview;
+    render();
+  };
+  const toolsOpen = app.querySelector("#toolsOpen");
+  if (toolsOpen) toolsOpen.onclick = () => {
+    p.dockPop = "";
+    p.touchOpen = false;
+    p.toolsOpen = !p.toolsOpen;
+    render();
+  };
+  const applyBreak = (side) => {
+    p.breakSide = side;
+    p.balls = breakBalls(side, p.cue);
+    p.startBalls = cloneBalls(p.balls);
+    aimAtRed(p);
+    p.trails = null;
+    p.trailHits = null;
+    p.lastShot = null;
+    p.message = "";
+    p.breakShot = p.mode !== "free";
+    refreshPreview();
+    render();
+  };
+  const resetBreak = app.querySelector("#resetBreak");
+  const sideLeft = app.querySelector("#sideLeft");
+  const sideRight = app.querySelector("#sideRight");
+  if (resetBreak) resetBreak.onclick = () => {
+    if (isDuo) startPlay("duo", null, p.race || 25);
+    else applyBreak(p.breakSide);
+  };
+  const rematchBtn = app.querySelector("#rematchBtn");
+  if (rematchBtn) rematchBtn.onclick = () => startPlay("duo", null, p.race || 25);
+  const winnerHomeBtn = app.querySelector("#winnerHomeBtn");
+  if (winnerHomeBtn) winnerHomeBtn.onclick = () => goHome();
+  if (sideLeft) sideLeft.onclick = () => applyBreak("left");
+  if (sideRight) sideRight.onclick = () => applyBreak("right");
+  app.querySelector("#shoot").onclick = shootPlay;
+  const undo = app.querySelector("#undoShot");
+  if (undo) undo.onclick = () => undoPlay();
+  app.querySelectorAll("#goHome").forEach((homeBtn) => {
+    homeBtn.onclick = () => goHome();
+  });
+  bindHud(p);
+  paintActive();
+  armAimClock();
+}
+
 function renderTable() {
   const p = state.play;
   if (!p) {
@@ -1910,6 +2287,10 @@ function renderTable() {
     }
     state.route = "play";
     render();
+    return;
+  }
+  if (isMobilePlay()) {
+    renderMobilePlay(p);
     return;
   }
   const mobile = isMobilePlay();
@@ -2314,7 +2695,7 @@ function bindTable(canvas, target, isPlay) {
     if (target.anim) return;
     canvas.setPointerCapture(e.pointerId);
     const p = pos(e);
-    const ball = hitBall(target.balls, p.x, p.y);
+    const ball = hitBall(target.balls, p.x, p.y, isMobilePlay() ? 54 : 16);
     if ((isPlay ? target.movingBalls : target.tool === "place") && ball) {
       drag = { type: "ball", id: ball };
       return;
@@ -3256,21 +3637,22 @@ function bindNav() {
   }
 }
 
-function bindSpinPad(pad, target, isPlay) {
+function bindSpinPad(pad, target, isPlay, opts = {}) {
   if (!pad) return;
+  const direct = Boolean(opts.direct);
+  let activeId = null;
   let lastTap = 0;
   let dragging = false;
   let startX = 0;
   let startY = 0;
   let startUx = 0;
   let startUy = 0;
-  const travelPx = () => pad.getBoundingClientRect().width * (SPIN_TRAVEL / SPIN_VIEW);
   const uiFromEvent = (e) => {
-    const rect = pad.getBoundingClientRect();
-    const travel = rect.width * (SPIN_TRAVEL / SPIN_VIEW);
+    const pt = localPointer(pad, e.clientX, e.clientY);
+    const travel = Math.max(1, pt.w * (SPIN_TRAVEL / SPIN_VIEW));
     return clampUi(
-      (e.clientX - (rect.left + rect.width / 2)) / travel,
-      ((rect.top + rect.height / 2) - e.clientY) / travel,
+      (pt.x - pt.w / 2) / travel,
+      (pt.h / 2 - pt.y) / travel,
     );
   };
   const resetCenter = () => {
@@ -3278,36 +3660,49 @@ function bindSpinPad(pad, target, isPlay) {
     if (target.touchOpen && target.touchTab === "spin") render();
   };
   pad.onpointerdown = (e) => {
+    activeId = e.pointerId;
     pad.setPointerCapture(e.pointerId);
     dragging = false;
     const now = performance.now();
     if (now - lastTap < 320) {
       lastTap = 0;
+      activeId = null;
       resetCenter();
       return;
     }
     lastTap = now;
-    startX = e.clientX;
-    startY = e.clientY;
+    const pt = localPointer(pad, e.clientX, e.clientY);
+    startX = pt.x;
+    startY = pt.y;
     const ui = uiFromEvent(e);
     startUx = ui.ux;
     startUy = ui.uy;
     applyUiSpin(target, ui.ux, ui.uy, isPlay);
   };
   pad.onpointermove = (e) => {
-    if (!e.buttons) return;
-    if (!dragging && Math.hypot(e.clientX - startX, e.clientY - startY) < 3) return;
+    if (activeId !== e.pointerId) return;
+    if (direct) {
+      const ui = uiFromEvent(e);
+      applyUiSpin(target, ui.ux, ui.uy, isPlay);
+      return;
+    }
+    const pt = localPointer(pad, e.clientX, e.clientY);
+    if (!dragging && Math.hypot(pt.x - startX, pt.y - startY) < 3) return;
     dragging = true;
-    const travel = travelPx();
+    const travel = Math.max(1, pt.w * (SPIN_TRAVEL / SPIN_VIEW));
     const next = clampUi(
-      startUx + ((e.clientX - startX) / travel) * 0.55,
-      startUy - ((e.clientY - startY) / travel) * 0.55,
+      startUx + ((pt.x - startX) / travel) * 0.55,
+      startUy - ((pt.y - startY) / travel) * 0.55,
     );
     applyUiSpin(target, next.ux, next.uy, isPlay);
   };
-  pad.onpointerup = () => {
+  const end = (e) => {
+    if (activeId !== e.pointerId) return;
+    activeId = null;
     if (target.touchOpen && target.touchTab === "spin") render();
   };
+  pad.onpointerup = end;
+  pad.onpointercancel = end;
   pad.ondblclick = (e) => {
     e.preventDefault();
     resetCenter();
@@ -3381,7 +3776,7 @@ window.addEventListener("popstate", () => {
 });
 
 function viewportKey() {
-  return `${isMobilePlay() ? "m" : "d"}:${isHomeMobile() ? "h" : "H"}:${mobilePortrait() ? "p" : "l"}:${window.innerWidth}x${window.innerHeight}`;
+  return `${isMobilePlay() ? "m" : "d"}:${isHomeMobile() ? "h" : "H"}:${isForceLandscape() ? "f" : "n"}:${window.innerWidth}x${window.innerHeight}`;
 }
 
 function onViewportChange() {
@@ -3393,11 +3788,12 @@ function onViewportChange() {
     render();
     return;
   }
-  if (
-    onTable &&
-    (modeChanged || (isMobilePlay() && !state.manualRotation && currentRotation() !== (mobilePortrait() ? 90 : 0)))
-  ) {
-    if (isMobilePlay()) state.manualRotation = false;
+  if (onTable && modeChanged) {
+    if (isMobilePlay()) {
+      state.tableRotation = 0;
+      state.manualRotation = false;
+      lockLandscape();
+    }
     render();
     return;
   }
