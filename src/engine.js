@@ -64,10 +64,16 @@ function integrateOrientation(b, dt) {
   const qy = b.qy;
   const qz = b.qz;
   const qw = b.qw;
-  b.qw += -hx * (wx * qx + wy * qy + wz * qz);
-  b.qx += hx * (wx * qw + wz * qy - wy * qz);
-  b.qy += hx * (wy * qw + wx * qz - wz * qx);
-  b.qz += hx * (wz * qw + wy * qx - wx * qy);
+  // World-frame quaternion derivative: dq/dt = 0.5 * ω ⊗ q.
+  // (The previous q ⊗ ω formula spun spots in body frame, wobbling under combined roll + side spin.)
+  const dw = -hx * (wx * qx + wy * qy + wz * qz);
+  const dx = hx * (wx * qw + wy * qz - wz * qy);
+  const dy = hx * (wy * qw + wz * qx - wx * qz);
+  const dz = hx * (wz * qw + wx * qy - wy * qx);
+  b.qw += dw;
+  b.qx += dx;
+  b.qy += dy;
+  b.qz += dz;
   const n = Math.hypot(b.qx, b.qy, b.qz, b.qw) || 1;
   b.qx /= n;
   b.qy /= n;

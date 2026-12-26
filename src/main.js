@@ -327,18 +327,48 @@ function nlerpQuat(a, b, t) {
   return { qx: qx / len, qy: qy / len, qz: qz / len, qw: qw / len };
 }
 
+function rotateQuatByWorldOmega(a, dt) {
+  const wx = a.wx || 0;
+  const wy = a.wy || 0;
+  const wz = a.wz || 0;
+  const wMag = Math.hypot(wx, wy, wz);
+  const angle = wMag * dt;
+  if (angle < 1e-6) {
+    return { qx: a.qx || 0, qy: a.qy || 0, qz: a.qz || 0, qw: a.qw == null ? 1 : a.qw };
+  }
+  const half = 0.5 * angle;
+  const s = Math.sin(half) / wMag;
+  const dw = Math.cos(half);
+  const dx = wx * s;
+  const dy = wy * s;
+  const dz = wz * s;
+  const qw = a.qw == null ? 1 : a.qw;
+  const qx = a.qx || 0;
+  const qy = a.qy || 0;
+  const qz = a.qz || 0;
+  // World-frame composition: Δq(ω·dt) ⊗ q (prevents >180°/frame flip on max spin shots).
+  const nw = dw * qw - dx * qx - dy * qy - dz * qz;
+  const nx = dw * qx + dx * qw + dy * qz - dz * qy;
+  const ny = dw * qy - dx * qz + dy * qw + dz * qx;
+  const nz = dw * qz + dx * qy - dy * qx + dz * qw;
+  const len = Math.hypot(nx, ny, nz, nw) || 1;
+  return { qx: nx / len, qy: ny / len, qz: nz / len, qw: nw / len };
+}
+
 function sampleLiveBalls(result, tNorm) {
   const frames = result.frames;
   const last = frames.length - 1;
   const f = Math.max(0, Math.min(last, tNorm * last));
   const i = Math.min(last - 1, Math.floor(f));
   const u = f - i;
+  const dt = result.recordDt || 1 / 120;
   const a = liveFromFrame(frames[i]);
   const b = liveFromFrame(frames[Math.min(last, i + 1)]);
   const live = {};
   for (const id of ["white", "yellow", "red"]) {
     if (!a[id] || !b[id]) continue;
-    const q = nlerpQuat(a[id], b[id], u);
+    const wMag = Math.hypot(a[id].wx || 0, a[id].wy || 0, a[id].wz || 0);
+    const q = wMag * dt > 1.8 ? rotateQuatByWorldOmega(a[id], u * dt) : nlerpQuat(a[id], b[id], u);
     live[id] = {
       ...a[id],
       x: a[id].x + (b[id].x - a[id].x) * u,

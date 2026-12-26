@@ -242,6 +242,26 @@ test("forward roll moves the top spot forward and draw reverses it", () => {
   assert.ok(drawSpot.x < -0.05, `draw top spot x ${drawSpot.x}`);
 });
 
+test("quaternion orientation rotates around world-frame Z axis during combined roll and side spin", () => {
+  // Start with the ball tilted 90° forward around world +Y so local +Z points to world +X.
+  const s = Math.SQRT1_2;
+  const ball = makeBall("white", 1.1, 0.7);
+  ball.qw = s;
+  ball.qx = 0;
+  ball.qy = s;
+  ball.qz = 0;
+  // Pure world-frame CCW spin around vertical +Z (e.g., right english).
+  // Under body-frame (q ⊗ ω) this wrongly left the top spot stuck at (+1, 0, 0).
+  // Under world-frame (ω ⊗ q) it must sweep the spot cleanly in the XY plane toward +Y.
+  const before = rotateTop(ball);
+  assert.ok(before.x > 0.99 && Math.abs(before.y) < 1e-6);
+  ball.wz = 40;
+  const res = simulate([ball], "white", 1 / 120);
+  const after = rotateTop(res.frames[3][0]);
+  assert.ok(after.y > 0.5, `world-frame CCW spin should swing (+1,0,0) toward +Y, got y=${after.y.toFixed(3)}`);
+  assert.ok(Math.abs(after.z) < 0.05, `world-frame Z spin should keep spot in horizontal plane, got z=${after.z.toFixed(3)}`);
+});
+
 test("depa squirt at 1.5 tips sits in the pooltool 0.65–0.79° band", () => {
   const ball = makeBall("white", 1.0, 0.7);
   strikeCue(ball, 0, 2.5, 1.5 * TIP, 0, 0.55);

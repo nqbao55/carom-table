@@ -188,8 +188,8 @@ function spotColor(ballId, style) {
     if (ballId === "yellow") return "#c4122f";
     return "#ffffff";
   }
-  if (ballId === "red") return null;
-  return "#d0122d";
+  if (ballId === "red") return "#7a0a1b";
+  return "#dc1430";
 }
 
 function drawBall(ctx, x, y, r, color, ball, cue = false, rotation = 0, ballId = "white", ballStyle = "procup", clothColor = "#1557d0") {
@@ -224,8 +224,10 @@ function drawBall(ctx, x, y, r, color, ball, cue = false, rotation = 0, ballId =
   if (mark) {
     ctx.save();
     ctx.beginPath();
-    ctx.arc(x, y, r * 0.98, 0, Math.PI * 2);
+    ctx.arc(x, y, r * 0.995, 0, Math.PI * 2);
     ctx.clip();
+    const capSin = 0.23;
+    const capAlpha = Math.asin(capSin);
     const spotsOnBall = [
       [1, 0, 0],
       [-1, 0, 0],
@@ -236,16 +238,30 @@ function drawBall(ctx, x, y, r, color, ball, cue = false, rotation = 0, ballId =
     ];
     for (const local of spotsOnBall) {
       const p = rotateByQuat(ball || {}, local[0], local[1], local[2]);
-      if (p.z < -0.02) continue;
-      const spun = rotateOffset(p.x * r * 0.78, -p.y * r * 0.78, rotation);
-      const px = x + spun.x;
-      const py = y + spun.y;
-      const face = Math.max(0.08, p.z);
-      const rad = Math.max(1.1, r * 0.17 * (0.28 + 0.72 * face));
+      if (p.z <= -capSin) continue;
+      // Full 3D orthographic spherical-cap projection so spots travel cleanly to the limb
+      // and foreshorten tangentially around the silhouette (matching Pro-Cup ball readability).
+      const phi = Math.acos(Math.max(-1, Math.min(1, p.z)));
+      const dIn = Math.sin(phi - capAlpha);
+      const dOut = Math.sin(Math.min(Math.PI / 2, phi + capAlpha));
+      const dMid = 0.5 * (dIn + dOut) * r;
+      const minor = Math.max(0.5, 0.5 * (dOut - dIn) * r);
+      const major =
+        p.z >= 0
+          ? capSin * r
+          : Math.max(0.5, Math.sqrt(Math.max(0, capSin * capSin - p.z * p.z)) * r);
+      const spun = rotateOffset(p.x, -p.y, rotation);
+      const dist = Math.hypot(spun.x, spun.y);
+      const ux = dist > 1e-5 ? spun.x / dist : 1;
+      const uy = dist > 1e-5 ? spun.y / dist : 0;
+      const px = x + ux * dMid;
+      const py = y + uy * dMid;
+      const tilt = dist > 1e-5 ? Math.atan2(uy, ux) + Math.PI / 2 : 0;
+      const edgeT = p.z > 0.12 ? 1 : Math.max(0, (p.z + capSin) / (0.12 + capSin));
       ctx.beginPath();
-      ctx.ellipse(px, py, rad, rad * (0.22 + 0.78 * face), 0, 0, Math.PI * 2);
+      ctx.ellipse(px, py, major, minor, tilt, 0, Math.PI * 2);
       ctx.fillStyle = mark;
-      ctx.globalAlpha = 0.35 + 0.65 * face;
+      ctx.globalAlpha = ballId === "red" && ballStyle === "procup" ? 0.58 + 0.34 * edgeT : 0.72 + 0.26 * edgeT;
       ctx.fill();
       ctx.globalAlpha = 1;
     }
@@ -262,10 +278,10 @@ function drawBall(ctx, x, y, r, color, ball, cue = false, rotation = 0, ballId =
   ctx.fill();
 
   ctx.beginPath();
-  ctx.arc(x, y, r - 0.6, 0, Math.PI * 2);
-  ctx.lineWidth = Math.max(1.1, r * 0.08);
+  ctx.arc(x, y, r - 0.5, 0, Math.PI * 2);
+  ctx.lineWidth = Math.max(0.8, r * 0.05);
   ctx.strokeStyle = clothColor;
-  ctx.globalAlpha = 0.55;
+  ctx.globalAlpha = 0.28;
   ctx.stroke();
   ctx.globalAlpha = 1;
   ctx.restore();
