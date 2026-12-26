@@ -1,11 +1,27 @@
 import { TABLE, diamondPoints, spots } from "./physics.js";
 import { CLOTHS, RAILS, defaultLook, normalizeLook } from "./look.js";
 
-const COLORS = {
-  white: "#f7f4ee",
-  yellow: "#f0c419",
-  red: "#e31c3a",
+const BALL_STYLES = {
+  procup: {
+    pattern: "spots",
+    base: { white: "#f7f4eb", yellow: "#f3bf14", red: "#d81828" },
+    mark: { white: "#d81828", yellow: "#d81828", red: "#ffffff" },
+  },
+  pbaRed: {
+    pattern: "helix",
+    base: { white: "#f5f3ec", yellow: "#eb9f10", red: "#bd1426" },
+    mark: { white: "#b91c2c", yellow: "#b91c2c", red: "#f8fafc" },
+  },
+  pbaBlue: {
+    pattern: "helix",
+    base: { white: "#f0f4f8", yellow: "#e29e12", red: "#1f4280" },
+    mark: { white: "#234b8e", yellow: "#234b8e", red: "#f8fafc" },
+  },
 };
+
+function ballSetFor(style) {
+  return BALL_STYLES[style] || BALL_STYLES.procup;
+}
 
 /** Normalize table view rotation. Accepts 0/90/180/270 or legacy boolean (true→90). */
 export function normalizeRotation(rotation = 0) {
@@ -208,18 +224,93 @@ function rotateByQuat(b, vx, vy, vz) {
   };
 }
 
-function spotColor(ballId, style) {
-  if (style === "classic") return null;
-  if (style === "modern") {
-    if (ballId === "white") return "#1e3a8a";
-    if (ballId === "yellow") return "#c4122f";
-    return "#ffffff";
+// Precomputed local-space Helix Pro PBA swoosh arcs (2 opposing curved bands on unit sphere)
+// so spinning/rolling clearly sweeps curved ribbons around the ball from any viewing angle.
+function buildHelixArcs() {
+  const arcs = [];
+  const steps = 16;
+  const arcHalfRad = (52 * Math.PI) / 180;
+  // Two opposing slanted ribbon bands similar to the official Helix Pro PBA pattern.
+  const bands = [
+    { nx: 0.25, ny: 0.72, nz: 0.65, phase: 0.2 },
+    { nx: -0.25, ny: -0.72, nz: -0.65, phase: 0.2 + Math.PI },
+  ];
+  for (const band of bands) {
+    const nLen = Math.hypot(band.nx, band.ny, band.nz) || 1;
+    const nx = band.nx / nLen;
+    const ny = band.ny / nLen;
+    const nz = band.nz / nLen;
+    // Build orthonormal basis (u, v) spanning the band plane perpendicular to normal n.
+    const refX = Math.abs(nx) < 0.8 ? 1 : 0;
+    const refY = Math.abs(nx) < 0.8 ? 0 : 1;
+    let ux = ny * 0 - nz * refY;
+    let uy = nz * refX - nx * 0;
+    let uz = nx * refY - ny * refX;
+    const uLen = Math.hypot(ux, uy, uz) || 1;
+    ux /= uLen; uy /= uLen; uz /= uLen;
+    const vx = ny * uz - nz * uy;
+    const vy = nz * ux - nx * uz;
+    const vz = nx * uy - ny * ux;
+    // Offset slightly off the great circle to sit like a curved Helix swoosh near the shoulder.
+    const lat = (24 * Math.PI) / 180;
+    const cl = Math.cos(lat);
+    const sl = Math.sin(lat);
+    const pts = [];
+    for (let i = 0; i <= steps; i++) {
+      const th = band.phase + ((i / steps) * 2 - 1) * arcHalfRad;
+      const ct = Math.cos(th);
+      const st = Math.sin(th);
+      pts.push([
+        sl * nx + cl * (ct * ux + st * vx),
+        sl * ny + cl * (ct * uy + st * vy),
+        sl * nz + cl * (ct * uz + st * vz),
+      ]);
+    }
+    arcs.push(pts);
   }
-  if (ballId === "red") return "#7a0a1b";
-  return "#dc1430";
+  return arcs;
+}
+
+const HELIX_ARCS = buildHelixArcs();
+
+function drawHelixBands(ctx, x, y, r, mark, ball, rotation) {
+  ctx.save();
+  ctx.strokeStyle = mark;
+  ctx.lineWidth = Math.max(1.8, r * 0.24);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.globalAlpha = 0.94;
+  for (const arc of HELIX_ARCS) {
+    let open = false;
+    ctx.beginPath();
+    for (const local of arc) {
+      const p = rotateByQuat(ball || {}, local[0], local[1], local[2]);
+      if (p.z < -0.06) {
+        if (open) {
+          ctx.stroke();
+          ctx.beginPath();
+          open = false;
+        }
+        continue;
+      }
+      const spun = rotateOffset(p.x * r, -p.y * r, rotation);
+      const px = x + spun.x;
+      const py = y + spun.y;
+      if (!open) {
+        ctx.moveTo(px, py);
+        open = true;
+      } else {
+        ctx.lineTo(px, py);
+      }
+    }
+    if (open) ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function drawBall(ctx, x, y, r, color, ball, cue = false, rotation = 0, ballId = "white", ballStyle = "procup", clothColor = "#1557d0") {
+  const set = ballSetFor(ballStyle);
+  const mark = set.mark[ballId] || null;
   ctx.save();
   const dir = ctx.createRadialGradient(x + r * 0.28, y + r * 0.46, r * 0.08, x + r * 0.22, y + r * 0.4, r * 1.35);
   dir.addColorStop(0, "rgba(0,0,0,0.28)");
@@ -247,50 +338,52 @@ function drawBall(ctx, x, y, r, color, ball, cue = false, rotation = 0, ballId =
   ctx.fillStyle = g;
   ctx.fill();
 
-  const mark = spotColor(ballId, ballStyle);
   if (mark) {
     ctx.save();
     ctx.beginPath();
     ctx.arc(x, y, r * 0.995, 0, Math.PI * 2);
     ctx.clip();
-    const capSin = 0.23;
-    const capAlpha = Math.asin(capSin);
-    const spotsOnBall = [
-      [1, 0, 0],
-      [-1, 0, 0],
-      [0, 1, 0],
-      [0, -1, 0],
-      [0, 0, 1],
-      [0, 0, -1],
-    ];
-    for (const local of spotsOnBall) {
-      const p = rotateByQuat(ball || {}, local[0], local[1], local[2]);
-      if (p.z <= -capSin) continue;
-      // Full 3D orthographic spherical-cap projection so spots travel cleanly to the limb
-      // and foreshorten tangentially around the silhouette (matching Pro-Cup ball readability).
-      const phi = Math.acos(Math.max(-1, Math.min(1, p.z)));
-      const dIn = Math.sin(phi - capAlpha);
-      const dOut = Math.sin(Math.min(Math.PI / 2, phi + capAlpha));
-      const dMid = 0.5 * (dIn + dOut) * r;
-      const minor = Math.max(0.5, 0.5 * (dOut - dIn) * r);
-      const major =
-        p.z >= 0
-          ? capSin * r
-          : Math.max(0.5, Math.sqrt(Math.max(0, capSin * capSin - p.z * p.z)) * r);
-      const spun = rotateOffset(p.x, -p.y, rotation);
-      const dist = Math.hypot(spun.x, spun.y);
-      const ux = dist > 1e-5 ? spun.x / dist : 1;
-      const uy = dist > 1e-5 ? spun.y / dist : 0;
-      const px = x + ux * dMid;
-      const py = y + uy * dMid;
-      const tilt = dist > 1e-5 ? Math.atan2(uy, ux) + Math.PI / 2 : 0;
-      const edgeT = p.z > 0.12 ? 1 : Math.max(0, (p.z + capSin) / (0.12 + capSin));
-      ctx.beginPath();
-      ctx.ellipse(px, py, major, minor, tilt, 0, Math.PI * 2);
-      ctx.fillStyle = mark;
-      ctx.globalAlpha = ballId === "red" && ballStyle === "procup" ? 0.58 + 0.34 * edgeT : 0.72 + 0.26 * edgeT;
-      ctx.fill();
-      ctx.globalAlpha = 1;
+    if (set.pattern === "helix") {
+      drawHelixBands(ctx, x, y, r, mark, ball, rotation);
+    } else {
+      // Real Aramith Pro-Cup dot ratio (~13–14% of ball diameter).
+      const capSin = 0.135;
+      const capAlpha = Math.asin(capSin);
+      const spotsOnBall = [
+        [1, 0, 0],
+        [-1, 0, 0],
+        [0, 1, 0],
+        [0, -1, 0],
+        [0, 0, 1],
+        [0, 0, -1],
+      ];
+      for (const local of spotsOnBall) {
+        const p = rotateByQuat(ball || {}, local[0], local[1], local[2]);
+        if (p.z <= -capSin) continue;
+        const phi = Math.acos(Math.max(-1, Math.min(1, p.z)));
+        const dIn = Math.sin(phi - capAlpha);
+        const dOut = Math.sin(Math.min(Math.PI / 2, phi + capAlpha));
+        const dMid = 0.5 * (dIn + dOut) * r;
+        const minor = Math.max(0.45, 0.5 * (dOut - dIn) * r);
+        const major =
+          p.z >= 0
+            ? capSin * r
+            : Math.max(0.45, Math.sqrt(Math.max(0, capSin * capSin - p.z * p.z)) * r);
+        const spun = rotateOffset(p.x, -p.y, rotation);
+        const dist = Math.hypot(spun.x, spun.y);
+        const ux = dist > 1e-5 ? spun.x / dist : 1;
+        const uy = dist > 1e-5 ? spun.y / dist : 0;
+        const px = x + ux * dMid;
+        const py = y + uy * dMid;
+        const tilt = dist > 1e-5 ? Math.atan2(uy, ux) + Math.PI / 2 : 0;
+        const edgeT = p.z > 0.12 ? 1 : Math.max(0, (p.z + capSin) / (0.12 + capSin));
+        ctx.beginPath();
+        ctx.ellipse(px, py, major, minor, tilt, 0, Math.PI * 2);
+        ctx.fillStyle = mark;
+        ctx.globalAlpha = 0.78 + 0.2 * edgeT;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
     }
     ctx.restore();
   }
@@ -307,8 +400,8 @@ function drawBall(ctx, x, y, r, color, ball, cue = false, rotation = 0, ballId =
   ctx.beginPath();
   ctx.arc(x, y, r - 0.5, 0, Math.PI * 2);
   ctx.lineWidth = Math.max(0.8, r * 0.05);
-  ctx.strokeStyle = clothColor;
-  ctx.globalAlpha = 0.28;
+  ctx.strokeStyle = ballStyle === "pbaBlue" && ballId === "red" ? "rgba(226,232,240,0.45)" : clothColor;
+  ctx.globalAlpha = ballStyle === "pbaBlue" && ballId === "red" ? 0.55 : 0.28;
   ctx.stroke();
   ctx.globalAlpha = 1;
   ctx.restore();
@@ -967,7 +1060,8 @@ export function drawTable(ctx, canvas, scene) {
       if (!b) continue;
       const mapped = mapPoint(m, b.x, b.y);
       const cloth = CLOTHS[look.cloth] || CLOTHS.simonis;
-      drawBall(ctx, mapped.x, mapped.y, TABLE.r * m.scale, COLORS[id], b, scene.cue === id, m.rotation, id, look.balls, cloth.cloth);
+      const ballSet = ballSetFor(look.balls);
+      drawBall(ctx, mapped.x, mapped.y, TABLE.r * m.scale, ballSet.base[id], b, scene.cue === id, m.rotation, id, look.balls, cloth.cloth);
     }
     ctx.restore();
   }

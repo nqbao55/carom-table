@@ -3380,9 +3380,9 @@ function settingsPanel() {
     burgundy: "#7a1e32",
   };
   const ballSwatches = {
-    procup: "radial-gradient(circle at 35% 30%, #fff394 0%, #f5b921 68%, #9e6b06 100%)",
-    classic: "radial-gradient(circle at 35% 30%, #ffffff 0%, #ebe6da 68%, #a69c8a 100%)",
-    modern: "radial-gradient(circle at 35% 30%, #ff6b6b 0%, #c81e2c 60%, #5c0a12 100%)",
+    procup: "radial-gradient(circle at 60% 56%, #d81828 0 18%, transparent 19%), radial-gradient(circle at 35% 30%, #fffdf5 0%, #f1ebd9 68%, #b3a488 100%)",
+    pbaRed: "linear-gradient(140deg, transparent 58%, #ffffff 60% 76%, transparent 78%), radial-gradient(circle at 35% 30%, #ff6b6b 0%, #bd1426 62%, #680b16 100%)",
+    pbaBlue: "linear-gradient(140deg, transparent 58%, #ffffff 60% 76%, transparent 78%), radial-gradient(circle at 35% 30%, #5b8fe0 0%, #1f4280 62%, #0e2042 100%)",
   };
 
   const presetChip = (id, label) =>
@@ -3449,8 +3449,8 @@ function settingsPanel() {
               <span class="st-sub-label">${L("ballGroup")}</span>
               <div class="st-pill-row">
                 ${chip("balls", "procup", L("ballsProcup"), ballSwatches.procup)}
-                ${chip("balls", "classic", L("ballsClassic"), ballSwatches.classic)}
-                ${chip("balls", "modern", L("ballsModern"), ballSwatches.modern)}
+                ${chip("balls", "pbaRed", L("ballsPbaRed"), ballSwatches.pbaRed)}
+                ${chip("balls", "pbaBlue", L("ballsPbaBlue"), ballSwatches.pbaBlue)}
               </div>
             </div>
           </section>

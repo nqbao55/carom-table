@@ -40,11 +40,13 @@ export const CLOTHS = {
   burgundy: { cloth: "#7a1e32", cushions: ["#9a3148", "#86263c", "#641828", "#8c2c42"] },
 };
 
+export const BALL_SETS = ["procup", "pbaRed", "pbaBlue"];
+
 export const PRESETS = {
   simonis: { rail: "black", cloth: "simonis", balls: "procup" },
-  nordic: { rail: "oak", cloth: "nordic", balls: "modern" },
-  club: { rail: "walnut", cloth: "green", balls: "classic" },
-  pba: { rail: "silver", cloth: "pba", balls: "modern" },
+  nordic: { rail: "oak", cloth: "nordic", balls: "pbaBlue" },
+  club: { rail: "walnut", cloth: "green", balls: "procup" },
+  pba: { rail: "silver", cloth: "pba", balls: "pbaRed" },
 };
 
 export function defaultLook() {
@@ -57,7 +59,7 @@ export function normalizeLook(raw) {
   return {
     rail: RAILS[raw.rail] ? raw.rail : base.rail,
     cloth: CLOTHS[raw.cloth] ? raw.cloth : base.cloth,
-    balls: ["procup", "classic", "modern"].includes(raw.balls) ? raw.balls : base.balls,
+    balls: BALL_SETS.includes(raw.balls) ? raw.balls : base.balls,
     markers: raw.markers === "rhombus" ? "rhombus" : "circle",
     showObjectRay: raw.showObjectRay === true,
   };
